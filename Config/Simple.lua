@@ -41,7 +41,10 @@ function UI.BuildGeneral(parent)
         }, false)
     end
 
-    UI.Header(page, "Auction House Filters")
+    UI.Header(page, "Auction House")
+    toggle(page, "auctionTotalIncoming", "enabled", "Show Total Incoming", {
+        tooltip = "Show the total pending proceeds from sold auctions in All Auctions.",
+    })
     UI.Text(page, "Apply these filters automatically each time you open the Auction House.")
     toggle(page, "auctionFilter", "currentExpansionOnly", "Current expansion only")
     toggle(page, "auctionFilter", "usableOnly", "Usable only")

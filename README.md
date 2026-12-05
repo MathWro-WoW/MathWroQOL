@@ -7,6 +7,7 @@ Quality-of-life tweaks for WoW Retail and WoW Forever. Configure features with `
 - **Game Menu:** resize and drag the Escape menu, with a position reset.
 - **Cooldown Manager shortcuts:** add a Game Menu button and optional slash-command shortcuts.
 - **Auction House filters:** automatically enable current-expansion and usable-item filters.
+- **Auction House Total Incoming:** see the combined pending proceeds from sold auctions beside Refresh in All Auctions.
 - **Hearthstone destination:** show the destination zone in its tooltip after observing a bind at an inn.
 - **Combat logging:** automatically log selected instance types, with optional maximum-level gating.
 - **Camera distance:** optionally restore the client's maximum camera zoom.

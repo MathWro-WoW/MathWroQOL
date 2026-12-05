@@ -157,6 +157,9 @@ local defaults = {
         currentExpansionOnly = false,
         usableOnly = false,
     },
+    auctionTotalIncoming = {
+        enabled = false,
+    },
     folioEquipmentSets = {
         enabled = false,
         characters = {},

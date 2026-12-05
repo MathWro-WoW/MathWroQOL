@@ -35,6 +35,7 @@ Features\CDMButton.lua
 Features\CMCMasque.lua
 Features\HeroicStrike.lua
 Features\AuctionFilter.lua
+Features\AuctionTotalIncoming.lua
 Features\HearthstoneZone.lua
 Features\PallyPower.lua
 Features\CombatLog.lua
