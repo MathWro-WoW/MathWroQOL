@@ -65,11 +65,12 @@ local function layoutEllesmere(ns)
     -- to Ellesmere's icon list. Missing capabilities do not fall back to the
     -- unrelated Blizzard viewer while Ellesmere is running.
     local pp = EllesmereUI.PP
-    if not (ns.GetCDMBarFrame and ns.GetCDMBarIcons and ns.ApplyShapeToCDMIcon
-        and ns.EffectiveBarAlpha and ns._AuraCustomPoke and pp and pp.CreateBorder) then return end
-    local bar = ns.GetCDMBarFrame("buffs")
+    if not (ns.ApplyShapeToCDMIcon and ns.EffectiveBarAlpha
+        and ns._AuraCustomPoke and pp and pp.CreateBorder) then return end
+    local bar = ns.cdmBarFrames and ns.cdmBarFrames.buffs
+    local icons = ns.cdmBarIcons and ns.cdmBarIcons.buffs
     local bd = ns.barDataByKey and ns.barDataByKey.buffs
-    if not bar or not bd or not bd.enabled then return end
+    if not bar or not icons or not bd or not bd.enabled then return end
 
     ensureFrame(bar)
     local grow = bd.growDirection or "CENTER"
@@ -77,9 +78,8 @@ local function layoutEllesmere(ns)
     local reverse = addon.db.heroicStrike.side == "left"
     -- Vertical rows retain their growth-end placement by default.
     if vertical and grow == "UP" then reverse = not reverse end
-    local icons = ns.GetCDMBarIcons("buffs")
     local reference
-    if icons and bar._acLiveW ~= 0 then
+    if bar._acLiveW ~= 0 then
         -- Use the provider's layout membership, not IsShown/alpha/aura state.
         -- Shift-hidden entries remain in its source list but do not occupy space.
         for i = 1, #icons do

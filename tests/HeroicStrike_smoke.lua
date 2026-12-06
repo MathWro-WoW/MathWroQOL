@@ -212,14 +212,18 @@ last.scale = 1.5
 last:SetSize(32, 32)  -- Native scale and rendered size differ.
 last:SetPoint("TOPLEFT", bar, "TOPLEFT", 50 / 1.5, 0)
 local bd = { enabled = true, iconSize = 48, spacing = 2, iconShape = "none", growDirection = "CENTER" }
+local buffIcons = { first, last }
+-- Match the namespace exports in EllesmereUICooldownManager 10.0.7.
 local eui = {
     ECME = { db = { profile = { cdmBars = { enabled = true } } } },
+    cdmBarFrames = { buffs = bar },
+    cdmBarIcons = { buffs = buffIcons },
     barDataByKey = { buffs = bd },
     _ecmeFC = {},
-    GetCDMBarFrame = function() return bar end,
-    GetCDMBarIcons = function() return {first, last} end,
     EffectiveBarAlpha = function() return 0.7 end,
-    ApplyShapeToCDMIcon = function() end,
+    ApplyShapeToCDMIcon = function(frame, shape, style)
+        frame.shape, frame.borderSize = shape, style.borderSize
+    end,
     _AuraCustomPoke = function() end,
     RefreshAuraCustomStyle = function() end,
 }
@@ -231,8 +235,8 @@ fire("ADDON_LOADED", "EllesmereUICooldownManager")
 fire("PLAYER_ENTERING_WORLD")
 flush()
 local left, bottom, width, height = icon:GetRect()
-assert(left == 300 and bottom == 100 and width == 48 and height == 48,
-    "Ellesmere companion must adjoin the rendered buff row, not the native viewer or reserved bar edge")
+assert(icon:IsVisible() and left == 300 and bottom == 100 and width == 48 and height == 48,
+    "Ellesmere 10.0.7 namespace exports must dock the companion to the rendered buff row")
 assert(icon:GetParent() == bar and icon:GetAlpha() == 0.7, "companion must follow Ellesmere visibility and opacity")
 bar:Hide()
 assert(not icon:IsVisible(), "hiding Ellesmere must hide its companion")
@@ -263,11 +267,14 @@ assert(glow:IsVisible() and glow.animation:IsPlaying() and #icon.textures == 2,
 
 -- A settings-only appearance pass need not emit a layout notification.
 last:SetSize(32, 32)
+bd.iconShape, bd.borderSize = "cropped", 2
 eui.RefreshAuraCustomStyle("buffs")
 flush()
 left, bottom, width, height = icon:GetRect()
 assert(left == 320 and bottom == 100 and width == 48 and height == 48,
     "provider appearance changes must refresh the companion without a native layout event")
+assert(icon.shape == "cropped" and icon.borderSize == 2, "the companion must pick up the provider's new style")
+bd.iconShape = "none"
 
 eui._ecmeFC[last] = { _cdStateShiftHidden = true }
 eui._AuraCustomPoke("buffs")
@@ -295,13 +302,17 @@ addon.db.heroicStrike.side = "left"
 addon.feature:Apply()
 left, bottom = icon:GetRect()
 assert(left == 200 and bottom == 150, "Left must use the opposite end of a vertical Ellesmere row")
+bd.growDirection = "UP"
 addon.db.heroicStrike.side = "right"
+addon.feature:Apply()
+left, bottom = icon:GetRect()
+assert(left == 200 and bottom == 150, "Right must use the upper growth end of an upward Ellesmere row")
 bd.growDirection = "CENTER"
 bd.verticalOrientation = false
 
 -- An empty row retains stale bounds in Ellesmere; the companion becomes the row.
 bar._acLiveW = 0
-eui.GetCDMBarIcons = function() return {} end
+eui.cdmBarIcons.buffs = {}
 eui._AuraCustomPoke("buffs")
 flush()
 left, bottom = icon:GetRect()
@@ -330,6 +341,18 @@ assert(not icon:IsVisible() and queries == before, "queued provider layout must 
 
 addon.db.heroicStrike.enabled = true
 addon.feature:Apply()
+eui.cdmBarIcons.buffs = nil
+eui._AuraCustomPoke("buffs")
+flush()
+assert(not icon:IsVisible() and not glow.animation:IsPlaying(),
+    "an enabled provider without a buff icon list must suppress the companion, not use an empty or native row")
+eui.cdmBarIcons.buffs = buffIcons
+last:SetPoint("TOPLEFT", bar, "TOPLEFT", 70 / 1.5, 0)
+bar._acLiveW = 48
+eui._AuraCustomPoke("buffs")
+flush()
+assert(icon:IsVisible() and icon:GetParent() == bar and glow.animation:IsPlaying(),
+    "publishing the buff icon list again must restore the active proc on the provider")
 local applyShape = eui.ApplyShapeToCDMIcon
 eui.ApplyShapeToCDMIcon = nil
 eui._AuraCustomPoke("buffs")

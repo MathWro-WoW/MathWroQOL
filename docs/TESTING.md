@@ -11,7 +11,7 @@ set -e
 for test in tests/*_smoke.lua; do
     lua "$test"
 done
-luac -p Core.lua Config.lua Config/*.lua Features/*.lua tests/*.lua
+luac -p Core.lua Config.lua Config/*.lua Features/*.lua Features/CombatTracker/*.lua tests/*.lua
 ```
 
 For focused changes, run the relevant feature smoke script. Client compatibility is covered by `tests/ClientFeatures_smoke.lua` and `tests/ForeverCatalogs_smoke.lua`. Native settings coverage lives in the `tests/Config_*_smoke.lua` scripts; tracker appearance controls are exercised by `tests/CombatTracker_EditMode_smoke.lua` and `tests/ExternalTracker_smoke.lua`.

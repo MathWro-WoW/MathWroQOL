@@ -393,6 +393,7 @@ local function syncHealthBar(healthBar, unit)
             end
         elseif slot.texture then
             slot.texture:SetColorTexture(0, 0, 0, 0)
+            slot.r, slot.g, slot.b = nil, nil, nil
         end
 
     end

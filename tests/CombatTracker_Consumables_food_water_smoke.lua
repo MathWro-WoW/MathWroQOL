@@ -8,6 +8,11 @@ local requested = {}
 local timers = {}
 local eventFrame
 local playerLevel = 30
+local combat, bagScans = false, 0
+local eventFrames = {}
+local overlays = {}
+GameTooltip = { IsOwned = function() return false end }
+function InCombatLockdown() return combat end
 
 local function defineItem(itemID, spellID, minLevel, itemLevel, usable, cached, spellName)
     items[itemID] = {
@@ -26,6 +31,7 @@ end
 
 C_Container = {
     GetContainerNumSlots = function(bag)
+        if bag == 0 then bagScans = bagScans + 1 end
         return bags[bag + 1] and #bags[bag + 1] or 0
     end,
     GetContainerItemInfo = function(bag, slot)
@@ -51,6 +57,15 @@ C_Item = {
     end,
     RequestLoadItemDataByID = function(itemID)
         requested[itemID] = (requested[itemID] or 0) + 1
+    end,
+    GetItemCount = function(itemID)
+        local count = 0
+        for _, bag in ipairs(bags) do
+            for _, item in ipairs(bag) do
+                if item.itemID == itemID then count = count + item.stackCount end
+            end
+        end
+        return count
     end,
 }
 
@@ -101,11 +116,26 @@ local function flushTimers()
     end
 end
 
-function CreateFrame()
+function CreateFrame(_, _, _, template)
+    if template == "InsecureActionButtonTemplate" then
+        local button = { attributes = {} }
+        function button:SetAttribute(key, value) self.attributes[key] = value end
+        function button:Show() self.shown = true end
+        function button:Hide() self.shown = false end
+        for _, method in ipairs({
+            "RegisterForClicks", "SetHighlightTexture", "SetScript", "SetParent",
+            "ClearAllPoints", "SetAllPoints", "SetFrameStrata", "SetFrameLevel",
+        }) do button[method] = function() end end
+        overlays[#overlays + 1] = button
+        return button
+    end
     local frame = { events = {} }
     function frame:RegisterEvent(event) self.events[event] = true end
+    function frame:UnregisterEvent(event) self.events[event] = nil end
+    function frame:UnregisterAllEvents() self.events = {} end
     function frame:SetScript(_, handler) self.onEvent = handler end
     eventFrame = frame
+    eventFrames[#eventFrames + 1] = frame
     return frame
 end
 
@@ -119,9 +149,8 @@ function CT:ApplySectionFont() end
 function CT:ApplyCooldownFont() end
 function CT:LayoutSection() end
 function CT.UpdateButtonCooldownFromSpell() end
-function CT._masqueGroups() return nil end
-function CT:CreateButton()
-    local button = { cooldown = {}, countText = {} }
+function CT.CreateButton(sectionName)
+    local button = { cooldown = {}, countText = {}, _sectionName = sectionName }
     button.icon = { SetTexture = function(_, texture) button.texture = texture end }
     function button.countText:SetText(text) button.count = text end
     function button.countText:Show() button.countShown = true end
@@ -130,6 +159,9 @@ function CT:CreateButton()
     function button:Show() self.shown = true end
     function button:Hide() self.shown = false end
     function button:IsShown() return self.shown == true end
+    button.IsVisible = button.IsShown
+    function button:GetFrameStrata() return "MEDIUM" end
+    function button:GetFrameLevel() return 5 end
     return button
 end
 
@@ -166,7 +198,7 @@ local addon = {
     },
 }
 
-assert(loadfile("Features/CombatTracker_Consumables.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
 assert(section, "consumables section did not register")
 
 -- Food spell ranks, drink spell ranks, and the health-and-mana Food spell use
@@ -480,8 +512,9 @@ assert(#section:GetIcons() == 2 and #foodWater:GetIcons() == 0,
 selectionDb.customItems, selectionDb.itemOrder = {}, {}
 
 -- Forever uses a separate verified catalog and retains item-spell cooldowns.
+eventFrame:UnregisterAllEvents()
 addon.isForever = true
-assert(loadfile("Features/CombatTracker_Consumables.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
 local frameDb = addon.db.combatTracker.frames.consumables
 frameDb.showFood = false
 frameDb.showWater = false
@@ -505,5 +538,73 @@ setBags({ { itemID = 9421, iconFileID = 309421, stackCount = 1 } })
 section:ScanBags()
 assert(section.buttons[1] and section.buttons[1]._itemID == 9421 and section.buttons[1]._spellID == 6262,
     "Forever Healthstone ranks must use the shared Healthstone cooldown")
+
+-- A real bag scan publishes to both food extensions. Combat exit shares the
+-- pending bag refresh and only clears macro commands when disabled in combat.
+local function fire(event)
+    for _, frame in ipairs(eventFrames) do
+        if frame.events[event] then frame:onEvent(event) end
+    end
+end
+local macros = {
+    { "MQOL Food", "# MathWroQOL food\n#showtooltip" },
+    { "MQOL Water", "# MathWroQOL water\n#showtooltip" },
+}
+local reads = 0
+function GetNumMacros() reads = reads + 1; return 2, 0 end
+function GetMacroInfo(index) return macros[index][1], 134400, macros[index][2] end
+function EditMacro(index, _, _, body)
+    assert(not combat, "never update a macro in combat")
+    macros[index][2] = body
+end
+assert(loadfile("Features/CombatTracker/FoodActions.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/FoodMacros.lua"))("MathWroQOL", addon)
+frameDb.showFood, frameDb.showWater = true, true
+frameDb.clickableFoodWater, frameDb.smartFoodWaterMacros = true, true
+section:Initialize()
+combat = true
+setBags({ { itemID = 800, stackCount = 1 } })
+section:ScanBags()
+flushTimers()
+assert(#overlays == 0, "cold combat must not create clickable overlays")
+local scanCount = bagScans
+setBags({ { itemID = 113509, stackCount = 2 } })
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+flushTimers()
+local exitScans = bagScans - scanCount
+assert(macros[1][2]:find("/use [nocombat] item:113509", 1, true)
+    and macros[2][2]:find("/use [nocombat] item:113509", 1, true),
+    "combat reload must refresh both macro targets even without a bag event")
+assert(#overlays == 1 and overlays[1].shown and overlays[1].attributes.item1 == "item:113509",
+    "combat reload must re-arm clicks on the updated hybrid without a bag event")
+
+scanCount = bagScans
+local macroReads = reads
+combat = true
+setBags({ { itemID = 810, stackCount = 3 } })
+fire("BAG_UPDATE")
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+flushTimers()
+local coalescedScans, coalescedMacroReads = bagScans - scanCount, reads - macroReads
+assert(not macros[1][2]:find("/use", 1, true) and macros[2][2]:find("item:810", 1, true),
+    "the shared refresh must clear depleted food and synchronize the water target")
+
+scanCount = bagScans
+combat = true
+fire("BAG_UPDATE")
+frameDb.enabled = false
+section:ScanBags()
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+flushTimers()
+assert(scanCount == bagScans and not macros[2][2]:find("/use", 1, true)
+    and not overlays[1].shown and overlays[1].attributes.item1 == nil
+    and #section:GetIcons() == 0 and #CT.sections.foodWater:GetIcons() == 0,
+    "combat exit must clear owned macro commands without scanning or reviving disabled displays")
+assert(exitScans == 1 and coalescedScans == 1 and coalescedMacroReads == 1,
+    ("combat exit must publish one shared scan, even with a bag event (alone=%d, with bags=%d, macro passes=%d)")
+        :format(exitScans, coalescedScans, coalescedMacroReads))
 
 print("CombatTracker consumables food/water smoke test: PASS")

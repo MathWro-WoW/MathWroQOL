@@ -47,7 +47,7 @@ lua tests/Config_Profiles_smoke.lua
 lua tests/Config_CombatTracker_smoke.lua
 lua tests/HeroicStrike_smoke.lua
 lua tests/FolioEquipmentSets_smoke.lua
-luac -p Core.lua Config.lua Config/*.lua Features/*.lua tests/*.lua
+luac -p Core.lua Config.lua Config/*.lua Features/*.lua Features/CombatTracker/*.lua tests/*.lua
 ```
 
 Then validate in-game:
@@ -68,7 +68,7 @@ Then validate in-game:
 | `VehicleBar.lua` | Test selected bars with ElvUI and EllesmereUI Action Bars independently when available |
 | `BuffHealthColor.lua` | With ElvUI, test configured spell IDs on player, target, party, and raid frames; verify restricted aura updates produce no Lua errors |
 | `EditModeNudge.lua` | Test native Edit Mode/LibEditMode and EllesmereUI Unlock Mode independently |
-| `CombatTracker.lua` | Enable in `/mqol`; enter combat; trigger a racial, Healthstone or potion, and on-use trinket; verify each cooldown starts immediately without restricted-value errors. Add a trinket ID to the exclusions field and verify its icon is hidden, then remove it and verify the icon returns |
+| `Features/CombatTracker/` | Enable in `/mqol`; enter combat; trigger a racial, Healthstone or potion, and on-use trinket; verify each cooldown starts immediately without restricted-value errors. Add a trinket ID to the exclusions field and verify its icon is hidden, then remove it and verify the icon returns |
 | `ExternalTracker.lua` | Enable the module and individual spells in `/mqol` → External Tracker. Have another player apply a selected external in combat; verify duration icon, selected sound, and both modes. Verify removal hides the icon/glow, disabled spells stay inactive, self-casts trigger, and missing sound packs do not replace sounds. In Edit Mode, verify the Power Infusion preview with no enabled spells, size/zoom/all glow choices, saved positioning, and that exiting or entering combat removes the preview without affecting real sound alerts |
 | Bloodlust (`ExternalTracker.lua`) | In the External Tracker submenu, enable Bloodlust Tracker with externals disabled, then test both together. Verify class variants and drums show one duration icon, expiry hides it despite Exhaustion/Sated, and either master toggle leaves the other tracker unaffected. Check its separate Edit Mode preview, size/zoom/glow, saved position, Reset Position, and combat-locked controls |
 | `Config.lua` | Run `/mqol`; verify provider-specific submenus, disabled dependency states, controls, and first-open layout |

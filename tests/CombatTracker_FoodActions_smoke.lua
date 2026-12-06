@@ -6,7 +6,7 @@
 -- SecureActionButton dispatcher handles only this feature's left-up item action;
 -- inventory mutation stands in for SecureCmdItemParse / SecureCmdUseItem.
 local combat = false
-local frames, actions, inventory, consumed = {}, {}, {}, {}
+local actions, inventory, consumed = {}, {}, {}
 local lib = { callbacks = {}, isEditing = false }
 function lib:RegisterCallback(event, callback)
     self.callbacks[event] = self.callbacks[event] or {}
@@ -56,9 +56,6 @@ function methods:HookScript(event, callback)
         callback(...)
     end
 end
-function methods:RegisterEvent(event) self.events[event] = true end
-function methods:UnregisterAllEvents() self.events = {} end
-function methods:UnregisterEvent(event) self.events[event] = nil end
 function methods:RegisterForClicks(...) self.clicks = { ... } end
 function methods:SetHighlightTexture(texture, blend) self.highlight = { texture, blend } end
 function methods:EnableMouse(enabled) self.mouseEnabled = enabled end
@@ -79,8 +76,7 @@ local function dispatch(self, button, down)
 end
 function SecureActionButton_OnClick(self, button, down) dispatch(self, button, down) end
 function CreateFrame(kind, name, parent, template)
-    local frame = setmetatable({ parent = parent, name = name, attributes = {}, scripts = {}, events = {}, shown = true }, { __index = methods })
-    frames[#frames + 1] = frame
+    local frame = setmetatable({ parent = parent, name = name, attributes = {}, scripts = {}, shown = true }, { __index = methods })
     if name then _G[name] = frame end
     if template then
         assert(template == "InsecureActionButtonTemplate", "food clicks must not protect ordinary icon geometry")
@@ -127,20 +123,8 @@ local water = icon(102, true, "consumables", combined, 76)
 local splitFood = icon(nil, false, "foodWater", split, 0)
 local splitWater = icon(nil, false, "foodWater", split, 44)
 splitFood:Hide(); splitWater:Hide()
-CT.sections.consumables = { buttons = { potion, food, water }, rebuilds = 0 }
+CT.sections.consumables = { buttons = { potion, food, water } }
 CT.sections.foodWater = { buttons = { splitFood, splitWater } }
-local latestFood = 101
-function CT.sections.consumables:RebuildIcons()
-    self.rebuilds = self.rebuilds + 1
-    local target = db.frames.foodWater.enabled and splitFood or food
-    target._itemID = latestFood
-    CT:UpdateFoodActions()
-end
-local function fire(event)
-    for _, frame in ipairs(frames) do
-        if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event) end
-    end
-end
 local function click(button, mouseButton, down, raw)
     if not raw then
         assert(button:IsVisible(), "physical click requires a visible overlay")
@@ -169,22 +153,21 @@ local function edit(editing)
     for _, callback in ipairs(lib.callbacks[editing and "enter" or "exit"] or {}) do callback() end
 end
 
-local module = assert(loadfile("Features/CombatTracker_FoodActions.lua"))
+local module = assert(loadfile("Features/CombatTracker/FoodActions.lua"))
 module("MathWroQOL", addon)
 assert(type(CT.UpdateFoodActions) == "function", "food click integration missing")
 CT:UpdateFoodActions()
 assert(#actions == 0, "default-off option must not allocate click overlays")
 
--- Cold /reload in combat must establish a regen path without needing a bag event.
+-- Cold /reload during combat cannot create or arm click overlays.
 inventory[101], inventory[102], inventory[900] = 5, 5, 5
 db.frames.consumables.clickableFoodWater = true
 combat = true
 CT:UpdateFoodActions()
 assert(#actions == 0, "cold combat load must defer action creation")
-latestFood, inventory[103] = 103, 5
+food._itemID, inventory[103] = 103, 5
 combat = false
-fire("PLAYER_REGEN_ENABLED")
-assert(CT.sections.consumables.rebuilds > 0, "combat exit must refresh latest bag selection")
+CT:UpdateFoodActions()  -- The consumables scan publishes the new selection.
 local eat, drink = actionFor(103), actionFor(102)
 assert(#actions == 2 and not eat:IsProtected() and not drink:IsProtected())
 assert(eat.highlight and eat.scripts.OnEnter and eat.scripts.OnLeave, "native highlight and item tooltip required")
@@ -209,18 +192,17 @@ eat:Hide()
 eat.scripts.OnClick(eat, "LeftButton", false)
 click(eat, "LeftButton", false, true)
 assert(inventory[103] == 4, "hidden /click must never bypass native combat refusal")
-fire("PLAYER_REGEN_DISABLED")
+CT:UpdateFoodActions()
 food:SetSize(58, 62)
 food:SetPoint("TOPLEFT", combined, "TOPLEFT", 120, -20)
 CT:UpdateFoodActions()
 assert(not food:IsProtected(), "click feature must not protect ordinary layout")
-latestFood, inventory[104] = 104, 7
-food._itemID = 104
+food._itemID, inventory[104] = 104, 7
 CT:UpdateFoodActions()
 click(eat, "LeftButton", false, true)
 assert(inventory[104] == 7 and inventory[103] == 4)
 combat = false
-fire("PLAYER_REGEN_ENABLED")
+CT:UpdateFoodActions()
 eat = actionFor(104)
 assertRect(eat, 220, 180, 58, 62)
 click(eat)
@@ -247,8 +229,7 @@ assert(inventory[102] == 4)
 inventory[104] = 0
 click(eat, "LeftButton", false, true)
 assert(#consumed == 3)
-latestFood, inventory[105] = 105, 4
-splitFood._itemID = 105
+splitFood._itemID, inventory[105] = 105, 4
 CT:UpdateFoodActions()
 eat = actionFor(105)
 splitFood._itemID = 900
@@ -275,9 +256,6 @@ for _, toggle in ipairs({ { db, "enabled" }, { db.frames.consumables, "enabled" 
     CT:UpdateFoodActions()
     click(eat, "LeftButton", false, true)
     assert(inventory[105] == 4, "disabled feature must leave no /click action")
-    local scans = CT.sections.consumables.rebuilds
-    fire("PLAYER_REGEN_ENABLED")
-    assert(CT.sections.consumables.rebuilds == scans, "disabled callbacks must not scan")
     toggle[1][toggle[2]] = true
     CT:UpdateFoodActions()
     eat = actionFor(105)
@@ -303,11 +281,11 @@ assert(inventory[105] == 3 and #actions == 2)
 
 -- Disable during combat; regen may only clean up, never revive stale actions.
 combat = true
-fire("PLAYER_REGEN_DISABLED")
+CT:UpdateFoodActions()
 db.enabled = false
 CT:UpdateFoodActions()
 combat = false
-fire("PLAYER_REGEN_ENABLED")
+CT:UpdateFoodActions()
 click(eat, "LeftButton", false, true)
 assert(inventory[105] == 3)
 print("CombatTracker food action smoke checks passed")

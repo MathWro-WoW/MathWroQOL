@@ -27,6 +27,7 @@ Config\Simple.lua
 Config\CombatTracker.lua
 Config\ExternalTracker.lua
 Config\Integrations.lua
+Config\FolioEquipmentSets.lua
 Config.lua
 Features\VehicleBar.lua
 Features\BuffHealthColor.lua
@@ -41,11 +42,11 @@ Features\PallyPower.lua
 Features\CombatLog.lua
 Features\CVarSettings.lua
 Features\EditModeNudge.lua
-Features\CombatTracker.lua
-Features\CombatTracker_Racials.lua
-Features\CombatTracker_Trinkets.lua
-Features\CombatTracker_Consumables.lua
-Features\CombatTracker_FoodActions.lua
-Features\CombatTracker_FoodMacros.lua
+Features\CombatTracker\Tracker.lua
+Features\CombatTracker\Racials.lua
+Features\CombatTracker\Trinkets.lua
+Features\CombatTracker\Consumables.lua
+Features\CombatTracker\FoodActions.lua
+Features\CombatTracker\FoodMacros.lua
 Features\ExternalTracker.lua
 Features\FolioEquipmentSets.lua

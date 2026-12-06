@@ -230,6 +230,16 @@ addon.feature:Apply()
 assert(next(container.candidates.buff2.includeSpellIDs) == nil, "retired AuraSlot must clear its spell filter")
 assert(container.slots[2].button.texture.color[4] == 0, "retired AuraSlot tint must be transparent")
 
+addon.db.buffHealthColor.buffs.custom.enabled = true
+addon.feature:Apply()
+local reactivatedColor = container.slots[2].button.texture.color
+assert(container.enabled and container.candidates.buff1.includeSpellIDs[194384],
+    "the other buff should stay active throughout profile reuse")
+assert(container.candidates.buff2.includeSpellIDs[12345], "reactivated AuraSlot must restore its spell filter")
+assert(reactivatedColor[1] == 0.4 and reactivatedColor[2] == 0.5
+    and reactivatedColor[3] == 0.6 and reactivatedColor[4] == 1,
+    "reactivating the same profile color must restore an opaque tint")
+
 addon.db.buffHealthColor.enabled = false
 addon.feature:Apply()
 assert(container.enabled == false, "disabled feature must disable its container")

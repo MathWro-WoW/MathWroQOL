@@ -7,6 +7,8 @@ addon.folioEquipmentSets = FolioEquipmentSets
 
 local SYSTEM_ID = 48
 local TREE_ID = 1186
+local COMMIT_CHECK_INTERVAL = 0.1
+local COMMIT_CHECK_LIMIT = 30
 local STAT_NAMES = {
     [1279609] = "Critical Strike",
     [1279610] = "Haste",
@@ -20,6 +22,12 @@ local nativePage
 local nativeControls
 local nativeHost
 local requestSet
+local queuedDrain
+
+local function cancelQueuedSet()
+    FolioEquipmentSets.requestedSetID = nil
+    queuedDrain = nil
+end
 
 local function settings()
     local db = addon.db and addon.db.folioEquipmentSets
@@ -295,7 +303,7 @@ function FolioEquipmentSets:ClearSet(setID)
     local sets = characterSets()
     if not sets or not setID or not sets[setID] then return false, "No Folio setup is saved for this set." end
     sets[setID] = nil
-    if self.requestedSetID == setID then self.requestedSetID = nil end
+    if self.requestedSetID == setID then cancelQueuedSet() end
     refreshBadges()
     setStatus("Cleared the saved Folio setup; gear and current runes are unchanged.")
     return true, self.status
@@ -323,14 +331,14 @@ local function verifyCommit(token)
         return
     end
     token.checks = token.checks + 1
-    if token.checks >= 30 then
+    if token.checks >= COMMIT_CHECK_LIMIT then
         FolioEquipmentSets.commit = nil
         FolioEquipmentSets.requestedSetID = nil
         setStatus("Could not confirm the Folio change. Check your runes before retrying.", true)
         return
     end
     -- Bounded, read-only acknowledgement; never resubmit or roll back an accepted commit.
-    C_Timer.After(0.1, function()
+    C_Timer.After(COMMIT_CHECK_INTERVAL, function()
         if not settings() then return end
         verifyCommit(token)
     end)
@@ -339,13 +347,17 @@ end
 function FolioEquipmentSets:ApplySet(setID)
     if not settings() then return false, "Folio equipment sets are disabled." end
     local snapshot = savedSet(setID)
-    self.requestedSetID = snapshot and setID or nil
-    if not snapshot then return false, "No Folio setup is saved for this set." end
+    if not snapshot then
+        cancelQueuedSet()
+        return false, "No Folio setup is saved for this set."
+    end
+    self.requestedSetID = setID
     if InCombatLockdown() then
         setStatus("Folio change queued until combat ends.", true)
         return false, self.status
     end
     if self.commit then return false, "Waiting for the previous Folio change to finish." end
+    if queuedDrain then return false, "Folio change queued until the Folio is ready." end
     self.requestedSetID = nil
     local config = configID()
     if not config then return false, "The Omnium Folio is not available on this character." end
@@ -376,12 +388,13 @@ function FolioEquipmentSets:ApplySet(setID)
     end
     local token = { configID = config, setID = setID, choices = snapshot.choices, checks = 0 }
     self.commit = token
-    if not C_Traits.CommitConfig(config) then
+    local accepted = C_Traits.CommitConfig(config)
+    if self.commit ~= token then return false, self.status end
+    if not accepted then
         self.commit = nil
         C_Traits.RollbackConfig(config)
         return false, "Blizzard rejected the Folio change; your previous runes were kept."
     end
-    if self.commit ~= token then return false, self.status end
     setStatus("Applying the saved Folio selections...")
     verifyCommit(token)
     return true, self.status
@@ -395,13 +408,50 @@ requestSet = function(setID)
     end
 end
 
+local function deferQueuedSet()
+    local drain = { checks = 0 }
+    local function check()
+        if not settings() or queuedDrain ~= drain then return end
+        local requested = FolioEquipmentSets.requestedSetID
+        if not requested then
+            queuedDrain = nil
+            return
+        end
+        if InCombatLockdown() then
+            drain.resume = check
+            return
+        end
+        drain.resume = nil
+
+        local config = configID()
+        if config and C_Traits.IsReadyForCommit() and not C_Traits.ConfigHasStagedChanges(config) then
+            queuedDrain = nil
+            requestSet(requested)
+            return
+        end
+        drain.checks = drain.checks + 1
+        if drain.checks >= COMMIT_CHECK_LIMIT then
+            queuedDrain = nil
+            FolioEquipmentSets.requestedSetID = nil
+            setStatus("The queued Folio change could not start. Finish any manual edits before trying again.", true)
+            return
+        end
+        C_Timer.After(COMMIT_CHECK_INTERVAL, check)
+    end
+    queuedDrain = drain
+    -- The failure event can arrive before Blizzard is ready for another commit.
+    C_Timer.After(COMMIT_CHECK_INTERVAL, check)
+end
+
 local function onEvent(_, event, ...)
     if not settings() then return end
     if event == "EQUIPMENT_SWAP_FINISHED" then
         local success, setID = ...
         if success then requestSet(setID) end
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if FolioEquipmentSets.requestedSetID and not FolioEquipmentSets.commit then
+        if queuedDrain then
+            if queuedDrain.resume then queuedDrain.resume() end
+        elseif FolioEquipmentSets.requestedSetID and not FolioEquipmentSets.commit then
             requestSet(FolioEquipmentSets.requestedSetID)
         end
         FolioEquipmentSets:RefreshControls()
@@ -413,7 +463,7 @@ local function onEvent(_, event, ...)
             for setID in pairs(sets) do
                 if not C_EquipmentSet.GetEquipmentSetInfo(setID) then
                     sets[setID] = nil
-                    if FolioEquipmentSets.requestedSetID == setID then FolioEquipmentSets.requestedSetID = nil end
+                    if FolioEquipmentSets.requestedSetID == setID then cancelQueuedSet() end
                 end
             end
         end
@@ -425,9 +475,15 @@ local function onEvent(_, event, ...)
         refreshBadges()
     elseif event == "CONFIG_COMMIT_FAILED" then
         local config = ...
-        if FolioEquipmentSets.commit and FolioEquipmentSets.commit.configID == config then
+        local token = FolioEquipmentSets.commit
+        if token and token.configID == config then
             FolioEquipmentSets.commit = nil
-            FolioEquipmentSets.requestedSetID = nil
+            local requested = FolioEquipmentSets.requestedSetID
+            if requested and requested ~= token.setID then
+                deferQueuedSet()
+            else
+                FolioEquipmentSets.requestedSetID = nil
+            end
             setStatus("Blizzard could not apply the saved Folio setup. Check your runes.", true)
         end
     end
@@ -436,7 +492,7 @@ end
 function FolioEquipmentSets:Apply()
     if not settings() then
         if eventFrame then eventFrame:UnregisterAllEvents() end
-        self.requestedSetID = nil
+        cancelQueuedSet()
         self.commit = nil
         for _, badge in pairs(badges) do
             restoreBadgeName(badge)

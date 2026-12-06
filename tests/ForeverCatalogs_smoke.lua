@@ -92,7 +92,6 @@ function CT:ApplySectionFont() end
 function CT:ApplyCooldownFont() end
 function CT:LayoutSection() end
 function CT:UpdateButtonCooldownFromSpell() end
-function CT._masqueGroups() return nil end
 
 local addon = {
     isForever = true,
@@ -131,7 +130,7 @@ addon.features.externalTracker:Apply()
 assert(not next(slot.candidates.includeSpellIDs) and not auraSounds[1022] and not auraSounds[5599] and not auraSounds[10278],
     "disabling Blessing of Protection must clear every rank candidate and sound")
 
-assert(loadfile("Features/CombatTracker_Racials.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Racials.lua"))("MathWroQOL", addon)
 local function assertRacial(race, spellID)
     raceKey, knownSpells = race, { [spellID] = true }
     CT.racials:RebuildIcons()

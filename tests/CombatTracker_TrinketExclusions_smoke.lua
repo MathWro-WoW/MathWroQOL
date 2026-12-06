@@ -100,7 +100,6 @@ function CT:ApplySectionFont() end
 function CT:ApplyCooldownFont() end
 function CT:LayoutSection() end
 function CT.UpdateButtonCooldownFromSpell() end
-function CT._masqueGroups() return nil end
 
 local addon = {
     combatTracker = CT,
@@ -121,7 +120,7 @@ local addon = {
     },
 }
 
-assert(loadfile("Features/CombatTracker_Trinkets.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Trinkets.lua"))("MathWroQOL", addon)
 assert(section, "trinkets section did not register")
 section:RebuildIcons()
 

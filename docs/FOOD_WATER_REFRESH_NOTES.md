@@ -14,13 +14,13 @@ Both reported items use plain Food effect `433`, which is already accepted with 
 
 ## Change already made, and its evidence limit
 
-`Features/CombatTracker_Consumables.lua` now uses `C_PlayerInfo.CanUseItem` plus the required-level check instead of `C_Item.IsUsableItem` for automatic food/water eligibility. This separates character requirements from temporary action usability.
+`Features/CombatTracker/Consumables.lua` uses `C_PlayerInfo.CanUseItem` plus the required-level check instead of `C_Item.IsUsableItem` for automatic food/water eligibility. This separates character requirements from temporary action usability.
 
 The Lua regression in `tests/CombatTracker_Consumables_food_water_smoke.lua` covers both reported items, temporary action usability returning false, buff exclusion, combined stack counts, and fallback after an item disappears. A throwaway harness also exercised selection and fallback with those IDs. These checks establish harness behavior, **not the cause or resolution of the user's intermittent in-game symptom**.
 
 ## Existing refresh path
 
-In `Features/CombatTracker_Consumables.lua`:
+In `Features/CombatTracker/Consumables.lua`:
 
 - `ScanBags` gathers bag contents and selects eligible items.
 - `getFoodWaterType` requests item data through `requestItemData` if `C_Item.GetItemInfo` has no item name. If `C_Item.GetItemSpell` has no spell ID, that candidate is skipped; this branch does not request data itself.
