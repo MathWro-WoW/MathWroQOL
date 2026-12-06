@@ -114,7 +114,7 @@ Four surfaces to wire:
 | CMC Masque | `CMCMasque.lua` | `cmcMasque` | Registers CooldownManagerCentered Essential, Utility, and Buff Icon viewer buttons with Masque when both addons are loaded |
 | Heroic Strike | `HeroicStrike.lua` | `heroicStrike` | Opt-in Arms proc companion beside EllesmereUI's primary Buffs row or Blizzard's Buff Icons viewer; no aura or sortable CDM entry |
 | Auction Filter | `AuctionFilter.lua` | `auctionFilter` | Pre-enables AH filters on open |
-| Auction House Total Incoming | `AuctionTotalIncoming.lua` | `auctionTotalIncoming` | Opt-in sum of pending sold-auction proceeds beside Refresh in All Auctions |
+| Auction House totals | `AuctionTotalIncoming.lua` | `auctionTotalIncoming` | Opt-in pending proceeds and active buyout totals beside Refresh in All Auctions |
 | Hearthstone Destination Zone | `HearthstoneZone.lua` | `hearthstoneZone` | Opt-in, character-specific bind-zone capture and ordinary Hearthstone tooltip enhancement on Retail and Forever |
 | Combat Log | `CombatLog.lua` | `combatLog` | Auto-starts/stops combat logging by instance type and level cap |
 | PallyPower auto-hide | `PallyPower.lua` | `pallyPower` | Forever-only opt-in visibility of your assigned blessings; secure combat-show driver and fresh nonsecret out-of-combat confirmation |
@@ -127,11 +127,13 @@ Four surfaces to wire:
 | Bloodlust Tracker | `ExternalTracker.lua` | `bloodlustTracker` | Retail-only duration icon for Bloodlust variants and drums; shares the External Tracker submenu and runtime implementation |
 | Folio Equipment Sets | `FolioEquipmentSets.lua` | `folioEquipmentSets` | Opt-in full purchased Folio choice snapshots per character/equipment-set ID; saved stat badges and Apply/Clear actions in native Equipment Manager |
 
-### Auction House Total Incoming
+### Auction House totals
 
 The opt-in label is parented to `AuctionHouseFrame.AuctionsFrame.AllAuctionsList.RefreshFrame` and anchored to its Refresh button, so Bids and item-specific views do not show it. Attach when Blizzard's load-on-demand UI is available. Scan on view entry and `OWNED_AUCTIONS_UPDATED`, only while enabled and visible; wait for `HasFullOwnedAuctionResults()` before showing a total.
 
 Sum `buyoutAmount` once per `Enum.AuctionStatus.Sold` record from `C_AuctionHouse.GetOwnedAuctions()`. This is the exact field Blizzard displays as Incoming Amount, already for the whole auction. Do not multiply by quantity, estimate fees, or count active bids. Verified against Blizzard's table builder in [Forever 1.60.1.70938](https://github.com/Gethe/wow-ui-source/blob/bebcb6bf309cf41b41bd74f8ca651e6a105b2676/Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTableBuilder.lua) and [Retail 12.1.0.69587](https://github.com/Gethe/wow-ui-source/blob/a89e9d0ceb7f6cd31e8fc5ca7df1a338ac0b1b58/Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTableBuilder.lua).
+
+The second line sums the same field only for `Enum.AuctionStatus.Active` records, in the same scan. It shows listed buyout prices, not expected payouts. Auctions without a buyout add nothing to that line; sold records never contribute to it. Both lines use the existing `auctionTotalIncoming.enabled` setting.
 
 ### Heroic Strike CDM Companion
 
@@ -281,7 +283,7 @@ No inn catalog, tooltip-English parsing, periodic scan, or current-zone guess. P
 Every page uses `Settings.RegisterVerticalLayoutCategory` / `Settings.RegisterVerticalLayoutSubcategory` and Blizzard's native list initializers. Flat section headers replace custom cards and nested configuration buttons. Other Addon Tweaks uses the native category list's recursive expansion, not a custom collapsible content block. Both supported Mainline-family clients provide the required APIs.
 
 - **Parent** — "MathWro QOL": version, navigation guidance, and Open General action.
-  - **General** — Game Menu scale/drag/reset, CDM button and slash commands, Auction House filters and Total Incoming, and Retail-only Folio enablement.
+  - **General** — Game Menu scale/drag/reset, CDM button and slash commands, Auction House filters and totals, and Retail-only Folio enablement.
   - **Small Tweaks** — Hearthstone destination-zone toggle and bind-once guidance.
   - **Combat Logging** — instance-type choices and maximum-level restriction; edits save without overriding manual logging state.
   - **CVars and Settings** — camera distance and opt-in Spell Queue Window enforcement.

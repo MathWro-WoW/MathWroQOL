@@ -34,6 +34,7 @@ for _, interface in ipairs({ 120100, 16001 }) do
     function refresh:CreateFontString()
         label = CreateFrame("FontString", nil, self)
         function label:SetPoint() end
+        function label:SetJustifyH() end
         return label
     end
     local function visibleText()
@@ -57,15 +58,24 @@ for _, interface in ipairs({ 120100, 16001 }) do
     auctions = {
         listing(1, Enum.AuctionStatus.Sold, 84100, 2),
         listing(2, Enum.AuctionStatus.Sold, 560, 5),
-        listing(3, Enum.AuctionStatus.Active, 79900, 1, 77000),
+        listing(3, Enum.AuctionStatus.Active, 79900, 4, 77000),
         listing(4, Enum.AuctionStatus.Sold, nil, 1, 900),
+        listing(5, Enum.AuctionStatus.Active, 3010, 7),
+        listing(6, Enum.AuctionStatus.Active, nil, 1, 2000),
     }
     H.fire("OWNED_AUCTIONS_UPDATED")
     assert(not visibleText() and reads == 0, "partial results must not be presented as the total")
 
     fullResults = true
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(visibleText() == "Total Incoming: 84660 copper", "only visible incoming amounts count, once per sold auction")
+    assert(visibleText() == "Total Incoming: 84660 copper\nTotal For Sale: 82910 copper",
+        "sold proceeds and active buyouts must be separate, without counting bids or multiplying by quantity")
+
+    auctions[3].status = Enum.AuctionStatus.Sold
+    auctions[3].buyoutAmount = 76000
+    H.fire("OWNED_AUCTIONS_UPDATED")
+    assert(visibleText() == "Total Incoming: 160660 copper\nTotal For Sale: 3010 copper",
+        "a newly sold auction must move out of the active total and use its payout in the incoming total")
 
     fullResults = false
     H.fire("OWNED_AUCTIONS_UPDATED")
@@ -78,11 +88,12 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.fire("OWNED_AUCTIONS_UPDATED")
     assert(not visibleText() and reads == previousReads, "other views must not display or scan the total")
     showList()
-    assert(visibleText() == "Total Incoming: 560 copper", "returning to All Auctions must use current proceeds")
+    assert(visibleText() == "Total Incoming: 560 copper\nTotal For Sale: 0 copper",
+        "returning to All Auctions must show zero for sale when only sold listings remain")
 
     auctions = {}
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(visibleText() == "Total Incoming: 0 copper", "the last delivery must clear the old total")
+    assert(visibleText() == "Total Incoming: 0 copper\nTotal For Sale: 0 copper", "empty results must clear both totals")
     house:Hide()
     assert(not visibleText(), "closing the Auction House must hide the total")
     house:Show()
@@ -93,7 +104,8 @@ for _, interface in ipairs({ 120100, 16001 }) do
     showList()
     assert(not visibleText() and reads == previousReads, "disabling must hide the label and stop reads")
     H.set("auctionTotalIncoming_enabled", true)
-    assert(visibleText() == "Total Incoming: 0 copper", "re-enabling with the auction UI already open must restore the total")
+    assert(visibleText() == "Total Incoming: 0 copper\nTotal For Sale: 0 copper",
+        "re-enabling with the auction UI already open must restore both totals")
 end
 
-print("Auction Total Incoming smoke PASS: both clients, sold stacks, partial/empty results, view changes, and toggle lifecycle")
+print("Auction totals smoke PASS: both clients, active buyouts, sold proceeds, sale transitions, and display lifecycle")

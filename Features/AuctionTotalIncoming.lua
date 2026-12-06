@@ -12,19 +12,25 @@ local function updateTotal()
         return
     end
 
-    local total = 0
+    local incoming, forSale = 0, 0
+    local status = Enum.AuctionStatus
     for _, auction in ipairs(C_AuctionHouse.GetOwnedAuctions()) do
-        if auction.status == Enum.AuctionStatus.Sold then
+        local amount = auction.buyoutAmount or 0
+        if auction.status == status.Sold then
             -- Blizzard displays buyoutAmount as the incoming amount for each sold row.
-            total = total + (auction.buyoutAmount or 0)
+            incoming = incoming + amount
+        elseif auction.status == status.Active then
+            forSale = forSale + amount
         end
     end
 
     if not totalText then
         totalText = refreshFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         totalText:SetPoint("RIGHT", refreshFrame.RefreshButton, "LEFT", -8, 0)
+        totalText:SetJustifyH("RIGHT")
     end
-    totalText:SetText("Total Incoming: " .. C_CurrencyInfo.GetCoinTextureString(total))
+    totalText:SetText("Total Incoming: " .. C_CurrencyInfo.GetCoinTextureString(incoming)
+        .. "\nTotal For Sale: " .. C_CurrencyInfo.GetCoinTextureString(forSale))
     totalText:Show()
 end
 

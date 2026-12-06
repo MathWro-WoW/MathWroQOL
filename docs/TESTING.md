@@ -42,9 +42,9 @@ Automated coverage: `lua tests/TaintDiagnostics_smoke.lua` checks command enable
 
 The callable-default registration correction is covered by `lua tests/Config_Taint_smoke.lua` and the existing selected-profile Defaults checks in `tests/Config_Profiles_smoke.lua`. For future regression verification, keep other toggles unchanged, enable the bounded logger, and reload with the current `Config/Native.lua`. Compare startup baseline and first-cache snapshots against the incident reference; check whether `probes` remains empty and native snap/flyout ownership remains clean, then test normal combat. Do not interpret a quiet out-of-combat session alone as a fix. Settings Defaults must still reset the selected buff's enable flag/color without changing another profile.
 
-### Auction House Total Incoming
+### Auction House totals
 
-On Retail and Forever, enable **Show Total Incoming** in `/mqol` → General. Open All Auctions with sold and active listings, including a sold stack. Compare the total beside Refresh against the sum of the sold rows' Incoming Amount values. Refresh after a payout and verify the total decreases, reaching zero with no pending sales. Switch to Bids, open an item-specific view, and close/reopen the Auction House. Verify the total appears only in All Auctions and responds to turning the setting off and on. Automated coverage: `lua tests/AuctionTotalIncoming_smoke.lua`.
+On Retail and Forever, enable **Show Total Incoming** in `/mqol` → General. In All Auctions, check that both lines fit beside Refresh. Compare **Total Incoming** with the sum of the sold rows' Incoming Amount values and **Total For Sale** with the sum of the active rows' Buyout Price values. Include a stack and a bid-only listing; count each stack once, and exclude bid prices. Refresh after a sale and after mail delivery to check that the amounts update independently. Switch to Bids, open an item-specific view, and close/reopen the Auction House. Both lines must appear only in All Auctions and respond to the toggle. Automated coverage: `lua tests/AuctionTotalIncoming_smoke.lua`.
 
 ### Hearthstone destination zone
 
