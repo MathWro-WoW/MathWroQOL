@@ -35,6 +35,7 @@ for _, interface in ipairs({ 120100, 16001 }) do
         label = CreateFrame("FontString", nil, self)
         function label:SetPoint() end
         function label:SetJustifyH() end
+        function label:SetSpacing() end
         return label
     end
     local function visibleText()

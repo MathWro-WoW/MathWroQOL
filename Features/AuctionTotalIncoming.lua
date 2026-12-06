@@ -28,6 +28,7 @@ local function updateTotal()
         totalText = refreshFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         totalText:SetPoint("RIGHT", refreshFrame.RefreshButton, "LEFT", -8, 0)
         totalText:SetJustifyH("RIGHT")
+        totalText:SetSpacing(3)
     end
     totalText:SetText("Total Incoming: " .. C_CurrencyInfo.GetCoinTextureString(incoming)
         .. "\nTotal For Sale: " .. C_CurrencyInfo.GetCoinTextureString(forSale))
