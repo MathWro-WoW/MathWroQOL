@@ -129,7 +129,7 @@ Four surfaces to wire:
 
 ### Auction House totals
 
-The opt-in label is parented to `AuctionHouseFrame.AuctionsFrame.AllAuctionsList.RefreshFrame` and anchored to its Refresh button, so Bids and item-specific views do not show it. Attach when Blizzard's load-on-demand UI is available. Scan on view entry and `OWNED_AUCTIONS_UPDATED`, only while enabled and visible; wait for `HasFullOwnedAuctionResults()` before showing a total.
+The opt-in totals use two left-aligned text columns parented to `AuctionHouseFrame.AuctionsFrame.AllAuctionsList.RefreshFrame`. The amounts anchor beside Refresh and the labels sit to their left. Bids and item-specific views do not show either column. Attach when Blizzard's load-on-demand UI is available. Scan on view entry and `OWNED_AUCTIONS_UPDATED`, only while enabled and visible; wait for `HasFullOwnedAuctionResults()` before showing the totals.
 
 Sum `buyoutAmount` once per `Enum.AuctionStatus.Sold` record from `C_AuctionHouse.GetOwnedAuctions()`. This is the exact field Blizzard displays as Incoming Amount, already for the whole auction. Do not multiply by quantity, estimate fees, or count active bids. Verified against Blizzard's table builder in [Forever 1.60.1.70938](https://github.com/Gethe/wow-ui-source/blob/bebcb6bf309cf41b41bd74f8ca651e6a105b2676/Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTableBuilder.lua) and [Retail 12.1.0.69587](https://github.com/Gethe/wow-ui-source/blob/a89e9d0ceb7f6cd31e8fc5ca7df1a338ac0b1b58/Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTableBuilder.lua).
 

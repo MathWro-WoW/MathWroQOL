@@ -3,12 +3,25 @@ local _, addon = ...
 local AuctionTotalIncoming = { name = "auctionTotalIncoming" }
 addon:RegisterFeature(AuctionTotalIncoming)
 
-local eventFrame, refreshFrame, totalText
+local eventFrame, refreshFrame, totalLabels, totalAmounts
+
+local function createColumn()
+    local text = refreshFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    text:SetJustifyH("LEFT")
+    text:SetSpacing(3)
+    return text
+end
+
+local function setTotalsShown(shown)
+    if not totalLabels then return end
+    totalLabels:SetShown(shown)
+    totalAmounts:SetShown(shown)
+end
 
 local function updateTotal()
     if not addon.db.auctionTotalIncoming.enabled or not refreshFrame:IsVisible() then return end
     if not C_AuctionHouse.HasFullOwnedAuctionResults() then
-        if totalText then totalText:Hide() end
+        setTotalsShown(false)
         return
     end
 
@@ -24,21 +37,22 @@ local function updateTotal()
         end
     end
 
-    if not totalText then
-        totalText = refreshFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        totalText:SetPoint("RIGHT", refreshFrame.RefreshButton, "LEFT", -8, 0)
-        totalText:SetJustifyH("RIGHT")
-        totalText:SetSpacing(3)
+    if not totalLabels then
+        totalLabels = createColumn()
+        totalAmounts = createColumn()
+        totalAmounts:SetPoint("RIGHT", refreshFrame.RefreshButton, "LEFT", -8, 0)
+        totalLabels:SetPoint("TOPRIGHT", totalAmounts, "TOPLEFT", -8, 0)
+        totalLabels:SetText("Total Incoming:\nTotal For Sale:")
     end
-    totalText:SetText("Total Incoming: " .. C_CurrencyInfo.GetCoinTextureString(incoming)
-        .. "\nTotal For Sale: " .. C_CurrencyInfo.GetCoinTextureString(forSale))
-    totalText:Show()
+    totalAmounts:SetText(C_CurrencyInfo.GetCoinTextureString(incoming)
+        .. "\n" .. C_CurrencyInfo.GetCoinTextureString(forSale))
+    setTotalsShown(true)
 end
 
 function AuctionTotalIncoming:Apply()
     if not addon.db.auctionTotalIncoming.enabled then
         if eventFrame then eventFrame:UnregisterAllEvents() end
-        if totalText then totalText:Hide() end
+        setTotalsShown(false)
         return
     end
 

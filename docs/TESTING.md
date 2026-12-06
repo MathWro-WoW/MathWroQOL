@@ -44,7 +44,7 @@ The callable-default registration correction is covered by `lua tests/Config_Tai
 
 ### Auction House totals
 
-On Retail and Forever, enable **Show Total Incoming** in `/mqol` → General. In All Auctions, check that both lines fit beside Refresh. Compare **Total Incoming** with the sum of the sold rows' Incoming Amount values and **Total For Sale** with the sum of the active rows' Buyout Price values. Include a stack and a bid-only listing; count each stack once, and exclude bid prices. Refresh after a sale and after mail delivery to check that the amounts update independently. Switch to Bids, open an item-specific view, and close/reopen the Auction House. Both lines must appear only in All Auctions and respond to the toggle. Automated coverage: `lua tests/AuctionTotalIncoming_smoke.lua`.
+On Retail and Forever, enable **Show Total Incoming** in `/mqol` → General. In All Auctions, check that both lines fit beside Refresh and that the labels and amounts each start in the same column, including when one amount is zero and the other has all three coin denominations. Compare **Total Incoming** with the sum of the sold rows' Incoming Amount values and **Total For Sale** with the sum of the active rows' Buyout Price values. Include a stack and a bid-only listing; count each stack once, and exclude bid prices. Refresh after a sale and after mail delivery to check that the amounts update independently. Switch to Bids, open an item-specific view, and close/reopen the Auction House. Both lines must appear only in All Auctions and respond to the toggle. Automated coverage: `lua tests/AuctionTotalIncoming_smoke.lua`.
 
 ### Hearthstone destination zone
 

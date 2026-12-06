@@ -30,16 +30,27 @@ for _, interface in ipairs({ 120100, 16001 }) do
     local refresh = CreateFrame("Frame", nil, list)
     house.AuctionsFrame, panel.AllAuctionsList, list.RefreshFrame = panel, list, refresh
     refresh.RefreshButton = CreateFrame("Button", nil, refresh)
-    local label
+    local columns = {}
     function refresh:CreateFontString()
-        label = CreateFrame("FontString", nil, self)
-        function label:SetPoint() end
-        function label:SetJustifyH() end
-        function label:SetSpacing() end
-        return label
+        local column = CreateFrame("FontString", nil, self)
+        function column:SetPoint() end
+        function column:SetJustifyH(justify) self.justify = justify end
+        function column:SetSpacing(spacing) self.spacing = spacing end
+        function column:SetShown(shown) self.shown = shown end
+        columns[#columns + 1] = column
+        return column
     end
-    local function visibleText()
-        return label and label:IsVisible() and label:GetText()
+    local function hasVisibleTotals()
+        for _, column in ipairs(columns) do
+            if column:IsVisible() then return true end
+        end
+        return false
+    end
+    local function showsTotals(incoming, forSale)
+        local labels, amounts = columns[1], columns[2]
+        return labels and amounts and labels:IsVisible() and amounts:IsVisible()
+            and labels:GetText() == "Total Incoming:\nTotal For Sale:"
+            and amounts:GetText() == incoming .. " copper\n" .. forSale .. " copper"
     end
     local function showList()
         list:Show()
@@ -65,47 +76,56 @@ for _, interface in ipairs({ 120100, 16001 }) do
         listing(6, Enum.AuctionStatus.Active, nil, 1, 2000),
     }
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(not visibleText() and reads == 0, "partial results must not be presented as the total")
+    assert(not hasVisibleTotals() and reads == 0, "partial results must not be presented as the total")
 
     fullResults = true
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(visibleText() == "Total Incoming: 84660 copper\nTotal For Sale: 82910 copper",
-        "sold proceeds and active buyouts must be separate, without counting bids or multiplying by quantity")
+    assert(showsTotals(84660, 82910),
+        "sold proceeds and active buyouts must be separate, aligned columns without bid prices or stack multiplication")
+    assert(columns[1].justify == "LEFT" and columns[2].justify == "LEFT",
+        "labels and amounts must each start at the same horizontal position across both rows")
+    assert((columns[1].spacing or 0) > 0 and columns[1].spacing == columns[2].spacing,
+        "both columns must use the same gap between the rows")
 
     auctions[3].status = Enum.AuctionStatus.Sold
     auctions[3].buyoutAmount = 76000
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(visibleText() == "Total Incoming: 160660 copper\nTotal For Sale: 3010 copper",
+    assert(showsTotals(160660, 3010),
         "a newly sold auction must move out of the active total and use its payout in the incoming total")
 
     fullResults = false
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(not visibleText(), "an incomplete refresh must hide the previous total")
+    assert(not hasVisibleTotals(), "an incomplete refresh must hide both columns")
     fullResults = true
 
     list:Hide() -- Bids or an item-specific view.
     local previousReads = reads
     auctions = { auctions[2] }
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(not visibleText() and reads == previousReads, "other views must not display or scan the total")
+    assert(not hasVisibleTotals() and reads == previousReads, "other views must not display or scan the total")
     showList()
-    assert(visibleText() == "Total Incoming: 560 copper\nTotal For Sale: 0 copper",
+    assert(showsTotals(560, 0),
         "returning to All Auctions must show zero for sale when only sold listings remain")
+
+    auctions = { listing(7, Enum.AuctionStatus.Active, 809998, 1) }
+    H.fire("OWNED_AUCTIONS_UPDATED")
+    assert(showsTotals(0, 809998),
+        "zero incoming proceeds and a multi-denomination active total must stay in their respective rows")
 
     auctions = {}
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(visibleText() == "Total Incoming: 0 copper\nTotal For Sale: 0 copper", "empty results must clear both totals")
+    assert(showsTotals(0, 0), "empty results must clear both totals")
     house:Hide()
-    assert(not visibleText(), "closing the Auction House must hide the total")
+    assert(not hasVisibleTotals(), "closing the Auction House must hide both columns")
     house:Show()
 
     H.set("auctionTotalIncoming_enabled", false)
     previousReads = reads
     H.fire("OWNED_AUCTIONS_UPDATED")
     showList()
-    assert(not visibleText() and reads == previousReads, "disabling must hide the label and stop reads")
+    assert(not hasVisibleTotals() and reads == previousReads, "disabling must hide both columns and stop reads")
     H.set("auctionTotalIncoming_enabled", true)
-    assert(visibleText() == "Total Incoming: 0 copper\nTotal For Sale: 0 copper",
+    assert(showsTotals(0, 0),
         "re-enabling with the auction UI already open must restore both totals")
 end
 
