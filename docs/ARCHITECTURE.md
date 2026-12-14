@@ -133,7 +133,7 @@ The opt-in totals use two left-aligned text columns parented to `AuctionHouseFra
 
 Sum `buyoutAmount` once per `Enum.AuctionStatus.Sold` record from `C_AuctionHouse.GetOwnedAuctions()`. This is the exact field Blizzard displays as Incoming Amount, already for the whole auction. Do not multiply by quantity, estimate fees, or count active bids. Verified against Blizzard's table builder in [Forever 1.60.1.70938](https://github.com/Gethe/wow-ui-source/blob/bebcb6bf309cf41b41bd74f8ca651e6a105b2676/Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTableBuilder.lua) and [Retail 12.1.0.69587](https://github.com/Gethe/wow-ui-source/blob/a89e9d0ceb7f6cd31e8fc5ca7df1a338ac0b1b58/Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseTableBuilder.lua).
 
-The second line sums the same field only for `Enum.AuctionStatus.Active` records, in the same scan. It shows listed buyout prices, not expected payouts. Auctions without a buyout add nothing to that line; sold records never contribute to it. Both lines use the existing `auctionTotalIncoming.enabled` setting.
+For **Total For Sale**, multiply an active commodity's unit buyout by its remaining `quantity`. A non-commodity's buyout already covers the whole listing. Both pinned clients post commodities with `unitPrice` and item auctions with a listing `buyout`. Classify active stacks with `C_AuctionHouse.GetItemKeyInfo(itemKey).isCommodity`, as Blizzard's All Auctions view does. If that metadata is pending, show `Loading...` for the active total and refresh on `ITEM_KEY_ITEM_INFO_RECEIVED` for the pending item. Bid-only listings contribute nothing. Both lines use the existing `auctionTotalIncoming.enabled` setting.
 
 ### Heroic Strike CDM Companion
 
