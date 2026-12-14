@@ -13,11 +13,18 @@ for _, interface in ipairs({ 120100, 16001 }) do
         GetOwnedAuctions = function() reads = reads + 1; return auctions end,
         GetItemKeyInfo = function(key) return itemInfo[key.itemID] end,
     }
-    C_CurrencyInfo = { GetCoinTextureString = function(copper) return tostring(copper) .. " copper" end }
 
     local Frame = getmetatable(CreateFrame("Frame"))
     function Frame:UnregisterAllEvents() self.events = {} end
     function Frame:IsVisible() return self:IsShown() and (not self.parent or self.parent:IsVisible()) end
+    function Frame:SetShown(shown) self.shown = shown end
+    function Frame:SetPoint(...) self.point = { ... } end
+    function Frame:ClearAllPoints() self.point = nil end
+    function Frame:SetWidth(width) self.width = width end
+    function Frame:GetWidth() return self.width end
+    function Frame:SetHeight(height) self.height = height end
+    function Frame:CreateFontString() return CreateFrame("FontString", nil, self) end
+    function Frame:GetStringWidth() return 7 * #self:GetText() end
 
     H.fire("PLAYER_LOGIN")
     local page = addon.SettingsUI.BuildGeneral({})
@@ -32,27 +39,36 @@ for _, interface in ipairs({ 120100, 16001 }) do
     local refresh = CreateFrame("Frame", nil, list)
     house.AuctionsFrame, panel.AllAuctionsList, list.RefreshFrame = panel, list, refresh
     refresh.RefreshButton = CreateFrame("Button", nil, refresh)
-    local columns = {}
-    function refresh:CreateFontString()
-        local column = CreateFrame("FontString", nil, self)
-        function column:SetPoint() end
-        function column:SetJustifyH(justify) self.justify = justify end
-        function column:SetSpacing(spacing) self.spacing = spacing end
-        function column:SetShown(shown) self.shown = shown end
-        columns[#columns + 1] = column
-        return column
+    local rows, labels = {}, {}
+    local createFrame = CreateFrame
+    function CreateFrame(kind, name, parent, template)
+        local frame = createFrame(kind, name, parent)
+        if template == "AuctionHouseTableMoneyDisplayTemplate" then
+            local money = createFrame("Frame", nil, frame)
+            function money:SetAmount(amount) self.amount = amount end
+            function money:SetFontAndIconDisabled(disabled) self.disabled = disabled end
+            function money:UpdateWidth()
+                self:SetWidth(self.amount >= 100000 and 110 or self.amount >= 10000 and 104 or 64)
+            end
+            frame.MoneyDisplay = money
+            rows[#rows + 1] = frame
+        elseif kind == "FontString" then
+            labels[#labels + 1] = frame
+        end
+        return frame
     end
     local function hasVisibleTotals()
-        for _, column in ipairs(columns) do
-            if column:IsVisible() then return true end
+        for _, frame in ipairs(labels) do
+            if frame:IsVisible() then return true end
+        end
+        for _, row in ipairs(rows) do
+            if row.MoneyDisplay:IsVisible() then return true end
         end
         return false
     end
     local function showsTotals(incoming, forSale)
-        local labels, amounts = columns[1], columns[2]
-        return labels and amounts and labels:IsVisible() and amounts:IsVisible()
-            and labels:GetText() == "Total Incoming:\nTotal For Sale:"
-            and amounts:GetText() == incoming .. " copper\n" .. forSale .. " copper"
+        return rows[1] and rows[2] and rows[1].MoneyDisplay:IsVisible() and rows[2].MoneyDisplay:IsVisible()
+            and rows[1].MoneyDisplay.amount == incoming and rows[2].MoneyDisplay.amount == forSale
     end
     local function showList()
         list:Show()
@@ -83,11 +99,15 @@ for _, interface in ipairs({ 120100, 16001 }) do
     fullResults = true
     H.fire("OWNED_AUCTIONS_UPDATED")
     assert(showsTotals(84660, 322610),
-        "active commodities must count every unit without multiplying item buyouts or sold payouts")
-    assert(columns[1].justify == "LEFT" and columns[2].justify == "LEFT",
-        "labels and amounts must each start at the same horizontal position across both rows")
-    assert((columns[1].spacing or 0) > 0 and columns[1].spacing == columns[2].spacing,
-        "both columns must use the same gap between the rows")
+        "both native price rows must show the correct commodity quantities, item buyouts, and sold payouts")
+    assert(rows[1].MoneyDisplay.disabled and not rows[2].MoneyDisplay.disabled,
+        "sold proceeds must use the sold-row style and for-sale prices the active-row style")
+    assert(rows[1].point[1] == "RIGHT" and rows[2].point[1] == "RIGHT"
+        and rows[1].point[2] == rows[2].point[2] and rows[1].point[3] == rows[2].point[3]
+        and rows[1].point[4] == rows[2].point[4],
+        "both price rows must share the same right edge so denominations line up")
+    assert(rows[1]:GetParent():GetWidth() >= rows[2].MoneyDisplay:GetWidth(),
+        "the longer for-sale price must not overlap the labels")
 
     auctions[3].quantity = 3
     H.fire("OWNED_AUCTIONS_UPDATED")
@@ -99,6 +119,8 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.fire("OWNED_AUCTIONS_UPDATED")
     assert(showsTotals(160660, 3010),
         "a newly sold auction must move out of the active total and use its payout in the incoming total")
+    assert(rows[1]:GetParent():GetWidth() >= rows[1].MoneyDisplay:GetWidth(),
+        "the longer incoming price must not overlap the labels either")
 
     fullResults = false
     H.fire("OWNED_AUCTIONS_UPDATED")
@@ -121,14 +143,16 @@ for _, interface in ipairs({ 120100, 16001 }) do
 
     auctions = { auctions[1], listing(8, Enum.AuctionStatus.Active, 159, 39, nil, 3355) }
     H.fire("OWNED_AUCTIONS_UPDATED")
-    assert(columns[2]:GetText() == "0 copper\nLoading...",
-        "an uncached stack must not display a partial buyout total")
+    assert(rows[1].MoneyDisplay:IsVisible() and rows[1].MoneyDisplay.amount == 0
+        and not rows[2].MoneyDisplay:IsVisible() and labels[3]:IsVisible() and labels[3]:GetText() == "Loading...",
+        "an uncached stack must show a loading message without covering sold proceeds or showing a partial total")
     previousReads = reads
     H.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 785)
     assert(reads == previousReads, "unrelated item metadata must not rescan auctions")
     itemInfo[3355] = { isCommodity = true }
     H.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 3355)
     assert(showsTotals(0, 816199), "the active total must update when the stack's metadata arrives")
+    assert(not labels[3]:IsVisible(), "the loading message must disappear when both prices are available")
 
     auctions = {}
     H.fire("OWNED_AUCTIONS_UPDATED")

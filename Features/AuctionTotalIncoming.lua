@@ -3,20 +3,43 @@ local _, addon = ...
 local AuctionTotalIncoming = { name = "auctionTotalIncoming" }
 addon:RegisterFeature(AuctionTotalIncoming)
 
-local eventFrame, refreshFrame, totalLabels, totalAmounts
+local eventFrame, refreshFrame, totals, incomingRow, forSaleRow, loading
 local pendingItems
 
-local function createColumn()
-    local text = refreshFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    text:SetJustifyH("LEFT")
-    text:SetSpacing(3)
-    return text
+local function createMoneyRow(y, sold)
+    local row = CreateFrame("Frame", nil, totals, "AuctionHouseTableMoneyDisplayTemplate")
+    row:SetPoint("RIGHT", totals, "RIGHT", 0, y)
+    row.MoneyDisplay:ClearAllPoints()
+    row.MoneyDisplay:SetPoint("RIGHT")
+    row.MoneyDisplay:SetFontAndIconDisabled(sold)
+    return row
 end
 
-local function setTotalsShown(shown)
-    if not totalLabels then return end
-    totalLabels:SetShown(shown)
-    totalAmounts:SetShown(shown)
+local function createTotals()
+    totals = CreateFrame("Frame", nil, refreshFrame)
+    totals:SetHeight(32)
+    totals:SetPoint("RIGHT", refreshFrame.RefreshButton, "LEFT", -8, 0)
+    incomingRow = createMoneyRow(8, true)
+    forSaleRow = createMoneyRow(-8, false)
+
+    local incomingLabel = totals:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    incomingLabel:SetPoint("RIGHT", totals, "LEFT", -8, 8)
+    incomingLabel:SetText("Total Incoming:")
+    local forSaleLabel = totals:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    forSaleLabel:SetPoint("LEFT", incomingLabel, "LEFT", 0, -16)
+    forSaleLabel:SetText("Total For Sale:")
+    loading = totals:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    loading:SetPoint("RIGHT", totals, "RIGHT", 0, -8)
+    loading:SetText("Loading...")
+end
+
+local function setAmount(row, amount)
+    local money = row.MoneyDisplay
+    money:SetAmount(amount)
+    money:UpdateWidth()
+    local width = money:GetWidth()
+    row:SetWidth(width)
+    return width
 end
 
 local function updateTotal()
@@ -26,7 +49,7 @@ local function updateTotal()
     end
     if not addon.db.auctionTotalIncoming.enabled or not refreshFrame:IsVisible() then return end
     if not C_AuctionHouse.HasFullOwnedAuctionResults() then
-        setTotalsShown(false)
+        if totals then totals:Hide() end
         return
     end
 
@@ -51,24 +74,22 @@ local function updateTotal()
         end
     end
 
-    if not totalLabels then
-        totalLabels = createColumn()
-        totalAmounts = createColumn()
-        totalAmounts:SetPoint("RIGHT", refreshFrame.RefreshButton, "LEFT", -8, 0)
-        totalLabels:SetPoint("TOPRIGHT", totalAmounts, "TOPLEFT", -8, 0)
-        totalLabels:SetText("Total Incoming:\nTotal For Sale:")
-    end
-    if pendingItems then eventFrame:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED") end
-    totalAmounts:SetText(C_CurrencyInfo.GetCoinTextureString(incoming)
-        .. "\n" .. (pendingItems and "Loading..." or C_CurrencyInfo.GetCoinTextureString(forSale)))
-    setTotalsShown(true)
+    if not totals then createTotals() end
+    local incomingWidth = setAmount(incomingRow, incoming)
+    local waiting = pendingItems ~= nil
+    if waiting then eventFrame:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED") end
+    loading:SetShown(waiting)
+    forSaleRow:SetShown(not waiting)
+    local forSaleWidth = waiting and loading:GetStringWidth() or setAmount(forSaleRow, forSale)
+    totals:SetWidth(math.max(incomingWidth, forSaleWidth))
+    totals:Show()
 end
 
 function AuctionTotalIncoming:Apply()
     if not addon.db.auctionTotalIncoming.enabled then
         if eventFrame then eventFrame:UnregisterAllEvents() end
         pendingItems = nil
-        setTotalsShown(false)
+        if totals then totals:Hide() end
         return
     end
 
