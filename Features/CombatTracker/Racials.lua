@@ -107,7 +107,6 @@ local racials = {
     name       = "racials",
     buttons    = {},
     eventFrame = nil,
-    _racialEntries = {},  -- populated by RebuildIcons(); read by Config panel
 }
 
 function racials:GetIcons()
@@ -139,43 +138,18 @@ function racials:RebuildIcons()
     -- Deduplicate by name: first seen (known) spell per name is canonical
     local seen     = {}
     local active   = {}  -- not hidden
-    local allKnown = {}  -- known (used for Config panel toggle list)
     for _, entry in ipairs(spellList) do
         if not seen[entry.name] and C_SpellBook.IsSpellKnown(entry.spellID) then
             seen[entry.name] = true
-            table.insert(allKnown, entry)
             if not db.racials.hiddenSpells[entry.name] then
                 table.insert(active, entry)
             end
         end
     end
-    self._racialEntries = allKnown  -- exposed for Config panel
-
-    -- Register any newly-created pool buttons with Masque (if active)
-    local mg = CT._masqueGroups()
-    if mg and addon.db.combatTracker.masque.enabled and mg[self.name] then
-        for _, btn in ipairs(self.buttons) do
-            if not btn._masqueRegistered then
-                CT._registerButtonMasque(mg[self.name], btn)
-                btn._masqueRegistered = true
-            end
-        end
-    end
 
     -- Grow pool if needed (pool never shrinks)
-    local hostKey = CT:GetHostKey(self.name)
-    local frameW  = addon.db.combatTracker.frames[hostKey].iconWidth
-    local frameH  = addon.db.combatTracker.frames[hostKey].iconHeight
     while #self.buttons < #active do
-        local btn = CT.CreateButton()
-        btn._sectionName = self.name
-        btn:SetSize(frameW, frameH)  -- pre-size before Masque registers the button
-        -- Register with Masque if active
-        if mg and addon.db.combatTracker.masque.enabled and mg[self.name] then
-            CT._registerButtonMasque(mg[self.name], btn)
-            btn._masqueRegistered = true
-        end
-        table.insert(self.buttons, btn)
+        table.insert(self.buttons, CT.CreateButton(self.name))
     end
 
     -- Update pool entries
@@ -249,11 +223,7 @@ function racials:Initialize()
         elseif event == "UNIT_EXITED_VEHICLE" and unit == "player" then
             local db = addon.db.combatTracker
             if db.enabled and db.frames.racials.enabled then
-                local frameDb = db.frames.racials
-                local isMerged = frameDb.mergeInto
-                    and frameDb.mergeInto ~= "racials"
-                    and CT.frames[frameDb.mergeInto] ~= nil
-                if not isMerged and CT.frames["racials"] then
+                if CT:GetHostKey("racials") == "racials" and CT.frames["racials"] then
                     CT.frames["racials"]:Show()
                 end
             end

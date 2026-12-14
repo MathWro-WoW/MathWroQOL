@@ -29,6 +29,18 @@ local function IsAnyNudgeEnabled()
     return IsBlizzardNudgeEnabled() or IsEllesmereNudgeEnabled()
 end
 
+local function IsSelectedEllesmereMover(mover)
+    return IsEllesmereNudgeEnabled()
+        and EllesmereUI.IsUnlockModeActive and EllesmereUI.IsUnlockModeActive()
+        and type(EllesmereUI._unlockNudge) == "function" and mover._barKey and mover._selected
+end
+
+local function CanMoveSelection(frame)
+    if not frame or selectedFrame ~= frame or InCombatLockdown() then return false end
+    if selectedEllesmereMover then return IsSelectedEllesmereMover(frame) end
+    return IsBlizzardNudgeEnabled()
+end
+
 local function GetEllesmerePixelCenter()
     if not selectedEllesmereMover or not selectedEllesmereMover.UpdateCoordText then
         return nil, nil
@@ -75,12 +87,14 @@ local function NormalizeCoord(value)
     return math.ceil(value - 0.5)
 end
 
-local function MoveSelectedFrameBy(dx, dy, movementKeySteps)
-    if not selectedFrame or ((dx == 0) and (dy == 0)) then return end
+-- Native movement rewrites the layout once per key step; cap work per edit.
+local MAX_NATIVE_MOVE_STEPS = 4096
 
-    if selectedEllesmereMover and EllesmereUI and EllesmereUI._unlockNudge then
-        EllesmereUI._unlockNudge(dx, dy, selectedEllesmereMover, true)
-        EditModeNudge:UpdateCoordLabel()
+local function MoveSelectedFrameBy(frame, dx, dy, movementKeySteps)
+    if not CanMoveSelection(frame) or (dx == 0 and dy == 0) then return end
+
+    if selectedEllesmereMover then
+        EllesmereUI._unlockNudge(dx, dy, frame, true)
         return
     end
 
@@ -88,66 +102,60 @@ local function MoveSelectedFrameBy(dx, dy, movementKeySteps)
         local LibEditMode = LibStub and LibStub("LibEditMode", true)
         if LibEditMode and LibEditMode.internal and LibEditMode.internal.MoveParent then
             LibEditMode.internal:MoveParent(selectedLibEditModeSelection, dx, dy)
-            EditModeNudge:UpdateCoordLabel()
             return
         end
     end
 
-    if selectedFrame.ProcessMovementKey then
-        local xSteps = dx ~= 0 and (movementKeySteps or math.floor(math.abs(dx) + 0.5)) or 0
-        local ySteps = dy ~= 0 and (movementKeySteps or math.floor(math.abs(dy) + 0.5)) or 0
+    if frame.ProcessMovementKey then
+        local xDistance, yDistance = math.abs(dx), math.abs(dy)
+        if not (xDistance + yDistance <= MAX_NATIVE_MOVE_STEPS) then return end
+        local xSteps = dx ~= 0 and (movementKeySteps or math.floor(xDistance + 0.5)) or 0
+        local ySteps = dy ~= 0 and (movementKeySteps or math.floor(yDistance + 0.5)) or 0
         local xDirection = dx > 0 and "RIGHT" or "LEFT"
         local yDirection = dy > 0 and "UP" or "DOWN"
 
         for _ = 1, xSteps do
-            selectedFrame:ProcessMovementKey(xDirection)
+            if selectedFrame ~= frame then return end
+            frame:ProcessMovementKey(xDirection)
         end
         for _ = 1, ySteps do
-            selectedFrame:ProcessMovementKey(yDirection)
+            if selectedFrame ~= frame then return end
+            frame:ProcessMovementKey(yDirection)
         end
-
-        EditModeNudge:UpdateCoordLabel()
         return
     end
 
-    local point, rel, relPoint, x, y = selectedFrame:GetPoint(1)
+    local point, rel, relPoint, x, y = frame:GetPoint(1)
     if not point then return end
 
-    selectedFrame:ClearAllPoints()
-    selectedFrame:SetPoint(point, rel, relPoint, (x or 0) + dx, (y or 0) + dy)
-    EditModeNudge:UpdateCoordLabel()
+    frame:ClearAllPoints()
+    frame:SetPoint(point, rel, relPoint, (x or 0) + dx, (y or 0) + dy)
 end
+
 local function SetSelectedAxis(axis, value)
+    local frame = selectedFrame
+    if not value or not (math.abs(value) < math.huge) or not CanMoveSelection(frame) then return end
+
+    local mover = selectedEllesmereMover
+    local isX = axis == "x"
+    if not mover and not selectedLibEditModeSelection and frame.ProcessMovementKey then
+        -- Allow partially off-screen placements, not coordinates beyond a full screen span.
+        local span = isX and UIParent:GetWidth() or UIParent:GetHeight()
+        if math.abs(value) > span then return end
+    end
+
     local currentX, currentY = GetSelectedRelativeCenter()
-    if not currentX then return end
+    local current = isX and currentX or currentY
+    if not current then return end
 
     value = NormalizeCoord(value)
+    if NormalizeCoord(current) == value then return end
 
-    if axis == "x" then
-        if NormalizeCoord(currentX) == value then
-            EditModeNudge:UpdateCoordLabel()
-            return
-        end
-        local delta = value - currentX
-        if selectedEllesmereMover and EllesmereUI and EllesmereUI.PP
-            and EllesmereUI.PP.FromPixels
-        then
-            delta = EllesmereUI.PP.FromPixels(delta)
-        end
-        MoveSelectedFrameBy(delta, 0)
-    else
-        if NormalizeCoord(currentY) == value then
-            EditModeNudge:UpdateCoordLabel()
-            return
-        end
-        local delta = value - currentY
-        if selectedEllesmereMover and EllesmereUI and EllesmereUI.PP
-            and EllesmereUI.PP.FromPixels
-        then
-            delta = EllesmereUI.PP.FromPixels(delta)
-        end
-        MoveSelectedFrameBy(0, delta)
+    local delta = value - current
+    if mover and EllesmereUI and EllesmereUI.PP and EllesmereUI.PP.FromPixels then
+        delta = EllesmereUI.PP.FromPixels(delta)
     end
+    MoveSelectedFrameBy(frame, isX and delta or 0, isX and 0 or delta)
 end
 
 local function SyncCoordInputs(x, y)
@@ -162,6 +170,14 @@ local function SyncCoordInputs(x, y)
     end
     syncingCoordInputs = false
 end
+
+local function ClearCoordFocus()
+    syncingCoordInputs = true
+    coordInputs.x:ClearFocus()
+    coordInputs.y:ClearFocus()
+    syncingCoordInputs = false
+end
+
 local function GetEllesmereAccent(alpha)
     if EllesmereUI and EllesmereUI.GetAccentColor then
         local r, g, b = EllesmereUI.GetAccentColor()
@@ -267,7 +283,8 @@ local function CreateArrowButton(parent, direction)
     end)
 
     btn:SetScript("OnClick", function()
-        if not selectedFrame then return end
+        local frame = selectedFrame
+        if not frame then return end
         local shiftHeld = IsShiftKeyDown()
         local pixelScale = EllesmereUI and EllesmereUI.PP and EllesmereUI.PP.mult or 1
         local amount = (shiftHeld and 10 or 1) * (selectedEllesmereMover and pixelScale or 1)
@@ -275,7 +292,8 @@ local function CreateArrowButton(parent, direction)
         local dy = (direction == "UP" and amount) or (direction == "DOWN" and -amount) or 0
         local movementKeySteps = shiftHeld and 1 or nil
 
-        MoveSelectedFrameBy(dx, dy, movementKeySteps)
+        MoveSelectedFrameBy(frame, dx, dy, movementKeySteps)
+        EditModeNudge:UpdateCoordLabel()
     end)
 
     return btn
@@ -314,10 +332,7 @@ local function CreateCoordInput(parent, axis)
     inputBg:SetColorTexture(0, 0, 0, 0.4)
 
     input:SetScript("OnEnterPressed", function(self)
-        local value = tonumber(self:GetText())
-        if value then
-            SetSelectedAxis(axis, value)
-        end
+        -- Focus loss is the single commit path, including Enter.
         self:ClearFocus()
     end)
     input:SetScript("OnEscapePressed", function(self)
@@ -326,20 +341,9 @@ local function CreateCoordInput(parent, axis)
     end)
     input:SetScript("OnEditFocusLost", function(self)
         if syncingCoordInputs then return end
-        if self.cancelEdit then
-            self.cancelEdit = nil
-            local x, y = GetSelectedRelativeCenter()
-            if x then SyncCoordInputs(x, y) end
-            return
-        end
-
-        local value = tonumber(self:GetText())
-        if value then
-            SetSelectedAxis(axis, value)
-        else
-            local x, y = GetSelectedRelativeCenter()
-            if x then SyncCoordInputs(x, y) end
-        end
+        if not self.cancelEdit then SetSelectedAxis(axis, tonumber(self:GetText())) end
+        self.cancelEdit = nil
+        EditModeNudge:UpdateCoordLabel()
     end)
 
     local reset = CreateFrame("Button", nil, row)
@@ -370,6 +374,7 @@ local function CreateCoordInput(parent, axis)
     end)
     reset:SetScript("OnClick", function()
         SetSelectedAxis(axis, 0)
+        EditModeNudge:UpdateCoordLabel()
     end)
 
     coordInputs[axis] = input
@@ -379,10 +384,11 @@ end
 -- ── Coordinate label updater ──────────────────────────────────────────────────
 
 function EditModeNudge:UpdateCoordLabel()
-    if not selectedFrame then return end
+    local frame, mover = selectedFrame, selectedEllesmereMover
+    if not frame or (mover and not IsSelectedEllesmereMover(mover)) then return end
 
     local relativeX, relativeY = GetSelectedRelativeCenter()
-    if not relativeX then return end
+    if not relativeX or selectedFrame ~= frame or (mover and not mover._selected) then return end
 
     SyncCoordInputs(relativeX, relativeY)
 end
@@ -464,60 +470,59 @@ end
 local COORD_UPDATE_INTERVAL = 0.05
 local timeSinceLastUpdate = 0
 
-local function AttachToSystem(systemFrame, libEditModeSelection)
-    if not IsBlizzardNudgeEnabled() then return end
-
-    EnsureOverlay()
-    selectedFrame = systemFrame
-    selectedLibEditModeSelection = libEditModeSelection
-    selectedEllesmereMover = nil
-    timeSinceLastUpdate = 0
-
-    overlay:ClearAllPoints()
-    overlay:SetAllPoints(systemFrame)
-    overlay:SetScript("OnUpdate", function(_, elapsed)
-        timeSinceLastUpdate = timeSinceLastUpdate + elapsed
-        if timeSinceLastUpdate >= COORD_UPDATE_INTERVAL then
-            timeSinceLastUpdate = 0
-            EditModeNudge:UpdateCoordLabel()
-        end
-    end)
-    overlay:Show()
-
-    EditModeNudge:UpdateCoordLabel()
-end
-
-local function AttachToEllesmereMover(mover)
-    if not EllesmereUI or not EllesmereUI._unlockNudge then return end
-    if not IsEllesmereNudgeEnabled() then return end
-    if not mover or not mover._barKey then return end
-
-    EnsureOverlay()
-    selectedFrame = mover
-    selectedLibEditModeSelection = nil
-    selectedEllesmereMover = mover
-    timeSinceLastUpdate = 0
-
-    overlay:ClearAllPoints()
-    overlay:SetAllPoints(mover)
-    overlay:SetScript("OnUpdate", function(_, elapsed)
-        timeSinceLastUpdate = timeSinceLastUpdate + elapsed
-        if timeSinceLastUpdate >= COORD_UPDATE_INTERVAL then
-            timeSinceLastUpdate = 0
-            EditModeNudge:UpdateCoordLabel()
-        end
-    end)
-    overlay:Show()
-    EditModeNudge:UpdateCoordLabel()
-end
-
 local function DetachOverlay()
     selectedFrame = nil
     selectedLibEditModeSelection = nil
     selectedEllesmereMover = nil
     if overlay then
+        ClearCoordFocus()
         overlay:SetScript("OnUpdate", nil)
         overlay:Hide()
+    end
+end
+
+local function UpdateOverlay(_, elapsed)
+    timeSinceLastUpdate = timeSinceLastUpdate + elapsed
+    if timeSinceLastUpdate < COORD_UPDATE_INTERVAL then return end
+    timeSinceLastUpdate = 0
+    if selectedEllesmereMover and not IsSelectedEllesmereMover(selectedEllesmereMover) then
+        DetachOverlay()
+        return
+    end
+    EditModeNudge:UpdateCoordLabel()
+end
+
+local function ShowOverlay(frame)
+    timeSinceLastUpdate = 0
+    overlay:ClearAllPoints()
+    overlay:SetAllPoints(frame)
+    overlay:SetScript("OnUpdate", UpdateOverlay)
+    overlay:Show()
+    EditModeNudge:UpdateCoordLabel()
+end
+
+local function AttachToSystem(systemFrame, libEditModeSelection)
+    if not IsBlizzardNudgeEnabled() then return end
+
+    EnsureOverlay()
+    if selectedFrame ~= systemFrame then ClearCoordFocus() end
+    selectedFrame = systemFrame
+    selectedLibEditModeSelection = libEditModeSelection
+    selectedEllesmereMover = nil
+    ShowOverlay(systemFrame)
+end
+
+local function SyncUnlockMoverSelection(mover)
+    if IsSelectedEllesmereMover(mover) then
+        if selectedEllesmereMover == mover or InCombatLockdown() then return end
+        EnsureOverlay()
+        ClearCoordFocus()
+        selectedFrame = mover
+        selectedLibEditModeSelection = nil
+        selectedEllesmereMover = mover
+        ShowOverlay(mover)
+    elseif selectedEllesmereMover == mover then
+        DetachOverlay()
     end
 end
 
@@ -556,20 +561,15 @@ local function HookUnlockMover(mover)
     mover._mqolUnlockNudgeHooked = true
 
     mover:HookScript("OnClick", function(self)
-        C_Timer.After(0, function()
-            if not IsEllesmereNudgeEnabled() then return end
-            if not EllesmereUI or not EllesmereUI.IsUnlockModeActive
-                or not EllesmereUI.IsUnlockModeActive()
-            then
-                return
-            end
-            if self._selected then
-                AttachToEllesmereMover(self)
-            elseif selectedEllesmereMover == self then
-                DetachOverlay()
-            end
-        end)
+        if not IsEllesmereNudgeEnabled() then return end
+        C_Timer.After(0, function() SyncUnlockMoverSelection(self) end)
     end)
+
+    -- The provider's cog selects its mover without clicking or hiding either body.
+    local cog = mover._cogBtn
+    if cog and cog.HookScript then
+        cog:HookScript("OnClick", function() SyncUnlockMoverSelection(mover) end)
+    end
 
     mover:HookScript("OnHide", function(self)
         if selectedEllesmereMover == self then
@@ -599,6 +599,7 @@ local function ScanUnlockMovers(generation)
             and frame._barKey and frame._bg and frame._brd
         then
             HookUnlockMover(frame)
+            if frame._selected then SyncUnlockMoverSelection(frame) end
         end
         frame = nextFrame
         scanned = scanned + 1

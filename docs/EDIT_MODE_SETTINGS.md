@@ -4,7 +4,7 @@ Use this guide when adding or moving tracker appearance controls into the WIM-st
 
 ## Working examples and ownership
 
-- `Features/CombatTracker.lua`: `CT:CreateSectionFrame` registers the movable anchor; `CT:UpdateSectionFrameSettings` supplies the dialog controls; `CT:RefreshSectionFrameSettings` rebuilds registrations when merge configuration changes.
+- `Features/CombatTracker/Tracker.lua`: `CT:CreateSectionFrame` registers the movable anchor; `CT:UpdateSectionFrameSettings` supplies the dialog controls; `CT:RefreshSectionFrameSettings` rebuilds registrations when merge configuration changes.
 - `Features/ExternalTracker.lua`: `ensureAnchor` inside `registerTracker` registers the External/Bloodlust anchor and its controls. These trackers have separate saved settings and previews.
 - `Core.lua`: saved defaults. Reuse existing keys when moving controls; moving the UI alone needs no settings migration.
 - `Libs/LibEditMode/LibEditMode.lua`, `pools.lua`, and `widgets/*.lua`: the bundled implementation is the reference for what this addon supports. Both TOCs already load these before feature code.

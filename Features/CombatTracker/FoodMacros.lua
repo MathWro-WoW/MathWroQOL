@@ -1,6 +1,5 @@
 local _, addon = ...
 local CT = addon.combatTracker
-local eventFrame
 local names = { food = "MQOL Food", water = "MQOL Water" }
 local kinds = { "food", "water" }
 local markers = { food = "# MathWroQOL food\n", water = "# MathWroQOL water\n" }
@@ -43,21 +42,8 @@ local function macroBody(kind)
     return body
 end
 
-local function ensureEvents()
-    if eventFrame then return end
-    eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    eventFrame:SetScript("OnEvent", function()
-        if not settings().smartFoodWaterMacros then return end
-        local db = addon.db.combatTracker
-        if db.enabled and settings().enabled then CT.sections.consumables:ScanBags() end
-        CT:UpdateFoodMacros()
-    end)
-end
-
 function CT:UpdateFoodMacros()
     if not settings().smartFoodWaterMacros then return end
-    ensureEvents()
     if InCombatLockdown() then return end
     local found, message = findMacros()
     if not found then return false, message end

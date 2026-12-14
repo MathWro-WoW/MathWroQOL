@@ -128,8 +128,6 @@ local consumables = {
     eventFrame     = nil,
     bagScanPending = false,
     pendingItems   = {},
-    -- Cached scan results: { [itemID] = { icon, count } }
-    cachedItems    = {},
 }
 
 -- This display is populated by the same bag scan, not a second inventory tracker.
@@ -228,20 +226,10 @@ end
 
 local function updateButtons(owner, active)
     local frameDb = addon.db.combatTracker.frames[owner.name]
-    local mg = CT._masqueGroups()
-    local group = mg and addon.db.combatTracker.masque.enabled and mg[owner.name]
-    local hostDb = addon.db.combatTracker.frames[CT:GetHostKey(owner.name)]
     while #owner.buttons < #active do
-        local btn = CT.CreateButton()
-        btn._sectionName = owner.name
-        btn:SetSize(hostDb.iconWidth, hostDb.iconHeight)
-        table.insert(owner.buttons, btn)
+        table.insert(owner.buttons, CT.CreateButton(owner.name))
     end
     for i, btn in ipairs(owner.buttons) do
-        if group and not btn._masqueRegistered then
-            CT._registerButtonMasque(group, btn)
-            btn._masqueRegistered = true
-        end
         local entry = active[i]
         btn._itemID = entry and entry.itemID
         btn._category = entry and entry.category
@@ -269,8 +257,16 @@ local function updateButtons(owner, active)
     CT:LayoutSection(CT:GetHostKey(owner.name))
 end
 
+function CT:RefreshFoodWater()
+    local frameDb = addon.db.combatTracker.frames.consumables
+    consumables.foodMacrosPending = frameDb.smartFoodWaterMacros and InCombatLockdown()
+    if self.UpdateFoodActions then self:UpdateFoodActions() end
+    if self.UpdateFoodMacros then self:UpdateFoodMacros() end
+end
+
 -- Full bag scan. Builds active item list and updates button pool.
 function consumables:ScanBags()
+    self.bagScanPending = false
     local db      = addon.db.combatTracker
     local frameDb = db.frames.consumables
 
@@ -278,8 +274,7 @@ function consumables:ScanBags()
         self.selectedFood, self.selectedWater = nil, nil
         updateButtons(self, {})
         if db.frames.foodWater then updateButtons(foodWater, {}) end
-        if CT.UpdateFoodActions then CT:UpdateFoodActions() end
-        if CT.UpdateFoodMacros then CT:UpdateFoodMacros() end
+        CT:RefreshFoodWater()
         return
     end
 
@@ -339,7 +334,6 @@ function consumables:ScanBags()
             end
         end
     end
-    self.cachedItems = found
 
     local foodCandidate, waterCandidate
     if bagItems then
@@ -453,8 +447,7 @@ function consumables:ScanBags()
     end
     updateButtons(self, active)
     if db.frames.foodWater then updateButtons(foodWater, foodActive) end
-    if CT.UpdateFoodActions then CT:UpdateFoodActions() end
-    if CT.UpdateFoodMacros then CT:UpdateFoodMacros() end
+    CT:RefreshFoodWater()
     C_Timer.After(0, function() self:UpdateCooldowns() end)
 end
 
@@ -480,8 +473,10 @@ function consumables:QueueBagScan()
     if self.bagScanPending then return end
     self.bagScanPending = true
     C_Timer.After(0, function()
+        if not self.bagScanPending then return end
         self.bagScanPending = false
-        self:ScanBags()
+        local db = addon.db.combatTracker
+        if db.enabled and db.frames.consumables.enabled then self:ScanBags() end
     end)
 end
 
@@ -498,11 +493,26 @@ function consumables:Initialize()
     self.eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
     self.eventFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
     self.eventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+    self.eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    self.eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 
     self.eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         local db = addon.db.combatTracker
-        local frameDb = db and db.frames and db.frames.consumables
-        if not db.enabled or not frameDb.enabled then return end
+        local frameDb = db.frames.consumables
+        local active = db.enabled and frameDb.enabled
+        if event == "PLAYER_REGEN_DISABLED" then
+            if active and frameDb.clickableFoodWater then CT:UpdateFoodActions() end
+            return
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            if active and (frameDb.clickableFoodWater or frameDb.smartFoodWaterMacros) then
+                -- Share the next-frame scan with any pending bag or item-data event.
+                self:QueueBagScan()
+            elseif self.foodMacrosPending then
+                CT:RefreshFoodWater()
+            end
+            return
+        end
+        if not active then return end
 
         if event == "BAG_UPDATE" or event == "PLAYER_LEVEL_UP" then
             -- BAG_UPDATE and level changes can arrive before item state settles.
@@ -527,7 +537,6 @@ end
 
 consumables.BuildDefaultOrder = buildDefaultOrder
 consumables.CONSUMABLE_IDS    = CONSUMABLE_IDS
-consumables.FLEETING_OF       = FLEETING_OF
 
 CT:RegisterSection(foodWater)
 CT:RegisterSection(consumables)

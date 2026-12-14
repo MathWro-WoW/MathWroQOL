@@ -16,7 +16,7 @@ for _, interface in ipairs({ 120100, 16001 }) do
     addon.db.heroicStrike.enabled = true
     addon.db.folioEquipmentSets.enabled = true
     local saved = H.snapshot(addon.db)
-    for _, file in ipairs({ "CombatTracker", "ExternalTracker", "Integrations" }) do
+    for _, file in ipairs({ "CombatTracker", "ExternalTracker", "Integrations", "FolioEquipmentSets" }) do
         assert(loadfile("Config/" .. file .. ".lua"))("MathWroQOL", addon)
     end
     assert(loadfile("Config.lua"))("MathWroQOL", addon)

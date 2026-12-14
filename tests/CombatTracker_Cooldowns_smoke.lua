@@ -47,11 +47,11 @@ function addon:RegisterFeature(feature)
     registeredFeature = feature
 end
 
-assert(loadfile("Features/CombatTracker.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Tracker.lua"))("MathWroQOL", addon)
 assert(registeredFeature == addon.combatTracker, "CombatTracker did not register")
-assert(loadfile("Features/CombatTracker_Racials.lua"))("MathWroQOL", addon)
-assert(loadfile("Features/CombatTracker_Consumables.lua"))("MathWroQOL", addon)
-assert(loadfile("Features/CombatTracker_Trinkets.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Racials.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Trinkets.lua"))("MathWroQOL", addon)
 
 local function newButton(sectionName, spellID, fields)
     local button = fields or {}

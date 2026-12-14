@@ -38,8 +38,9 @@ local function dependenciesReady()
     return isAddonLoaded("CooldownManagerCentered") and LibStub and LibStub("Masque", true)
 end
 
-local function getViewerEnabled(db, key)
-    return db and db.viewers and db.viewers[key] == true
+local function isViewerEnabled(key)
+    local db = addon.db and addon.db.cmcMasque
+    return db and db.enabled and db.viewers and db.viewers[key] == true
 end
 
 local function getGroups()
@@ -100,8 +101,7 @@ local function unregisterViewer(key)
 end
 
 local function registerViewer(key)
-    local db = addon.db and addon.db.cmcMasque
-    if not db or not db.enabled or not getViewerEnabled(db, key) then
+    if not isViewerEnabled(key) then
         unregisterViewer(key)
         return
     end
@@ -132,11 +132,6 @@ local function registerViewer(key)
     end
 end
 
-local function refreshViewer(key)
-    if not dependenciesReady() then return end
-    registerViewer(key)
-end
-
 local function refreshAll()
     if not dependenciesReady() then return end
 
@@ -158,10 +153,13 @@ local function hookViewers()
         local viewerKey = key
         local viewer = _G[VIEWERS[key].frameName]
         if viewer and viewer.RefreshLayout then
+            local function refresh()
+                if not isViewerEnabled(viewerKey) or not dependenciesReady() then return end
+                registerViewer(viewerKey)
+            end
             hooksecurefunc(viewer, "RefreshLayout", function()
-                C_Timer.After(0, function()
-                    refreshViewer(viewerKey)
-                end)
+                if not isViewerEnabled(viewerKey) then return end
+                C_Timer.After(0, refresh)
             end)
         end
     end
@@ -181,8 +179,5 @@ function CMCMasque:Apply()
 end
 
 function CMCMasque:Initialize()
-    if not dependenciesReady() then return end
-
-    hookViewers()
     self:Apply()
 end

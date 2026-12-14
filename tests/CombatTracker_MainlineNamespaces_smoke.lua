@@ -76,7 +76,6 @@ function CT:ApplySectionFont() end
 function CT:ApplyCooldownFont() end
 function CT:LayoutSection() end
 function CT:UpdateButtonCooldownFromSpell() end
-function CT._masqueGroups() return nil end
 
 local addon = {
     combatTracker = CT,
@@ -103,7 +102,7 @@ local addon = {
     },
 }
 
-assert(loadfile("Features/CombatTracker_Racials.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Racials.lua"))("MathWroQOL", addon)
 CT.racials:RebuildIcons()
 assert(#CT.racials.buttons == 1 and CT.racials.buttons[1]._spellID == 33697,
     "racial tracker must filter unknown variants using C_SpellBook.IsSpellKnown")
@@ -113,7 +112,7 @@ CT.racials:RebuildIcons()
 assert(not CT.racials.buttons[1]:IsShown(),
     "hidden racial names must suppress their known spell variant")
 
-assert(loadfile("Features/CombatTracker_Consumables.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
 
 CT.consumables:ScanBags()
 assert(#CT.consumables.buttons == 1 and CT.consumables.buttons[1]._itemID == 9001,

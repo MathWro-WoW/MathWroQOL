@@ -1,16 +1,10 @@
 -- Developer-only: managed General macros follow the current food/water selection.
-local combat, events, macros, characterMacros = false, {}, {}, {}
+local combat, macros, characterMacros = false, {}, {}
 local writes = 0
 -- Both clients expose the namespace even before Blizzard_MacroUI is loaded.
 MAX_ACCOUNT_MACROS = nil
 Constants = { MacroConsts = { MAX_ACCOUNT_MACROS = 6 } }
 function InCombatLockdown() return combat end
-function CreateFrame()
-    return {
-        RegisterEvent = function(_, event) events[event] = true end,
-        SetScript = function(self, _, callback) self.onEvent = callback; events.frame = self end,
-    }
-end
 function GetNumMacros() return #macros, #characterMacros end
 function GetMacroInfo(index)
     local capacity = Constants.MacroConsts.MAX_ACCOUNT_MACROS
@@ -39,7 +33,7 @@ local food = { selectedFood = { itemID = 2070 }, selectedWater = { itemID = 159 
 function food:ScanBags() end
 local CT = { sections = { consumables = food } }
 local addon = { combatTracker = CT, db = { combatTracker = db } }
-assert(loadfile("Features/CombatTracker_FoodMacros.lua"))("MathWroQOL", addon)
+assert(loadfile("Features/CombatTracker/FoodMacros.lua"))("MathWroQOL", addon)
 local function named(name)
     for _, macro in ipairs(macros) do if macro.name == name then return macro end end
 end
@@ -68,8 +62,7 @@ CT:UpdateFoodMacros()
 use("MQOL Food")
 assert(writes == before and inventory[2070] == 3, "combat must block edits and macro item use")
 combat = false
-assert(events.PLAYER_REGEN_ENABLED, "pending selection changes need a combat-exit path")
-events.frame:onEvent("PLAYER_REGEN_ENABLED")
+CT:UpdateFoodMacros()
 use("MQOL Food"); use("MQOL Water")
 assert(inventory[113509] == 4 and inventory[2070] == 3, "both hybrid macros must follow the latest selection after combat")
 food.selectedWater = nil

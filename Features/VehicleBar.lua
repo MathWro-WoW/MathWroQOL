@@ -413,10 +413,10 @@ function VehicleBar:Initialize()
     local E = ElvUI and ElvUI[1]
     -- ElvUI's individual mouseover fade needs a separate cancellation hook.
     if ElvUI and E and E.UIFrameFadeOut then
-        hooksecurefunc(E, "UIFrameFadeOut", function(self, frame, fadeTime, startAlpha, endAlpha)
+        hooksecurefunc(E, "UIFrameFadeOut", function(_, frame)
+            local db = addon.db and addon.db.vehicleBar
+            if not db or not db.enabled or suppressVehicleShow then return end
             if not isVehicleLikeWithAbilities() then return end
-            local db = addon.db.vehicleBar
-            if not db or not db.enabled then return end
             for i, enabled in pairs(db.bars) do
                 if enabled and frame == _G["ElvUI_Bar" .. i] and frame.mouseover then
                     E:UIFrameFadeIn(frame, 0.1, frame:GetAlpha(), (frame.db and frame.db.alpha) or 1)

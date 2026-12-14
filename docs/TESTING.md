@@ -11,7 +11,7 @@ set -e
 for test in tests/*_smoke.lua; do
     lua "$test"
 done
-luac -p Core.lua Config.lua Config/*.lua Features/*.lua tests/*.lua
+luac -p Core.lua Config.lua Config/*.lua Features/*.lua Features/CombatTracker/*.lua tests/*.lua
 ```
 
 For focused changes, run the relevant feature smoke script. Client compatibility is covered by `tests/ClientFeatures_smoke.lua` and `tests/ForeverCatalogs_smoke.lua`. Native settings coverage lives in the `tests/Config_*_smoke.lua` scripts; tracker appearance controls are exercised by `tests/CombatTracker_EditMode_smoke.lua` and `tests/ExternalTracker_smoke.lua`.
@@ -44,7 +44,7 @@ The callable-default registration correction is covered by `lua tests/Config_Tai
 
 ### Auction House totals
 
-On Retail and Forever, enable **Show Total Incoming** in `/mqol` → General. In All Auctions, check that both lines fit beside Refresh and that the labels and amounts each start in the same column, including when one amount is zero and the other has all three coin denominations. Compare **Total Incoming** with the sum of the sold rows' Incoming Amount values and **Total For Sale** with the sum of the active rows' Buyout Price values. Include a stack and a bid-only listing; count each stack once, and exclude bid prices. Refresh after a sale and after mail delivery to check that the amounts update independently. Switch to Bids, open an item-specific view, and close/reopen the Auction House. Both lines must appear only in All Auctions and respond to the toggle. Automated coverage: `lua tests/AuctionTotalIncoming_smoke.lua`.
+On Retail and Forever, enable **Show Total Incoming** in `/mqol` → General. In All Auctions, compare the totals' coin alignment, spacing, and sold/active styles against the native Buyout Price column. Check that both lines fit beside Refresh and labels stay clear when one amount is zero and the other has all three coin denominations. Sum sold Incoming Amount values once per row. For **Total For Sale**, multiply active commodity prices by their remaining quantities, count non-commodity buyouts once per listing, and exclude bid-only listings. Refresh after a partial sale, a full sale, and mail delivery. On a cold load, any `Loading...` placeholder should be replaced once the item data arrives. Switch to Bids, open an item-specific view, and close/reopen the Auction House. Both lines must appear only in All Auctions and respond to the toggle. Automated coverage: `lua tests/AuctionTotalIncoming_smoke.lua`.
 
 ### Hearthstone destination zone
 

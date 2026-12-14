@@ -24,11 +24,26 @@ function methods:SetPoint(point, relativeTo, relativePoint, x, y)
     self.point, self.relativeTo, self.relativePoint, self.x, self.y = point, relativeTo, relativePoint, x or 0, y or 0
 end
 function methods:GetPoint() return self.point or "CENTER", self.relativeTo, self.relativePoint, self.x or 0, self.y or 0 end
-function methods:GetLeft() return nil end
-function methods:GetRight() return nil end
-function methods:GetTop() return nil end
-function methods:GetBottom() return nil end
-function methods:GetCenter() return nil, nil end
+local function anchorOffset(point, size, low, high)
+    if point:find(low, 1, true) then return 0 end
+    if point:find(high, 1, true) then return size end
+    return size / 2
+end
+function methods:GetLeft()
+    local point, parent, relative, x = self:GetPoint()
+    if not parent then return 0 end
+    return parent:GetLeft() + anchorOffset(relative, parent:GetWidth(), "LEFT", "RIGHT") + x
+        - anchorOffset(point, self:GetWidth(), "LEFT", "RIGHT")
+end
+function methods:GetBottom()
+    local point, parent, relative, _, y = self:GetPoint()
+    if not parent then return 0 end
+    return parent:GetBottom() + anchorOffset(relative, parent:GetHeight(), "BOTTOM", "TOP") + y
+        - anchorOffset(point, self:GetHeight(), "BOTTOM", "TOP")
+end
+function methods:GetRight() return self:GetLeft() + self:GetWidth() end
+function methods:GetTop() return self:GetBottom() + self:GetHeight() end
+function methods:GetCenter() return self:GetLeft() + self:GetWidth()/2, self:GetBottom() + self:GetHeight()/2 end
 function methods:GetWidth() return self.width or 1920 end
 function methods:GetHeight() return self.height or 1080 end
 function methods:GetSize() return self:GetWidth(), self:GetHeight() end
@@ -102,6 +117,8 @@ UIParent = CreateFrame("Frame", "UIParent")
 UIParent:SetSize(1920, 1080)
 
 function InCombatLockdown() return inCombat end
+local timers = {}
+C_Timer = { After = function(_, callback) timers[#timers + 1] = callback end }
 function CopyTable(value)
     local result = {}
     for key, entry in pairs(value) do result[key] = entry end
@@ -227,7 +244,8 @@ local addon = {
     },
 }
 function addon:RegisterFeature(feature) self.feature = feature end
-assert(loadfile("Features/CombatTracker.lua"))("MathWroQOL", addon)
+function addon:NotifyFeature() self.feature:Apply() end
+assert(loadfile("Features/CombatTracker/Tracker.lua"))("MathWroQOL", addon)
 local tracker = assert(addon.feature, "Combat Tracker did not register")
 
 local function makeSection(name)
@@ -238,12 +256,15 @@ local function makeSection(name)
         return visible
     end
     function section:RebuildIcons()
-        if #self.buttons == 0 then
-            local button = tracker.CreateButton()
-            button._sectionName = self.name
-            button:Show()
-            self.buttons[1] = button
+        local db = addon.db.combatTracker
+        local enabled = db.enabled and db.frames[name].enabled and (not self.managedBy or db.frames[self.managedBy].enabled)
+        if enabled and #self.buttons < (self.poolSize or 1) then
+            while #self.buttons < (self.poolSize or 1) do
+                local button = tracker.CreateButton(self.name)
+                self.buttons[#self.buttons + 1] = button
+            end
         end
+        for _, button in ipairs(self.buttons) do button:SetShown(enabled) end
         tracker:ApplySectionFont(self.name)
         tracker:ApplyCooldownFont(self.name)
         tracker:LayoutSection(tracker:GetHostKey(self.name))
@@ -268,8 +289,20 @@ function consumables:RebuildIcons()
     rebuildConsumables(self)
 end
 function foodWater:RebuildIcons() consumables:RebuildIcons() end
-tracker:Initialize()
-assert(consumableScans == 2, "managed food/water must not duplicate Initialize or Apply scans")
+do
+    local saved = addon.db.combatTracker.frames
+    saved.trinkets.mergeInto = nil
+    saved.racials.mergeInto = "consumables"
+    tracker:Initialize()
+    local x, y = tracker.frames.consumables:GetCenter()
+    assert(x == UIParent:GetWidth() / 2 + 220 and y == UIParent:GetHeight() / 2 + 200,
+        "cold reload after a position reset must center the full merged group, not just its first contributor")
+    saved.trinkets.mergeInto = "racials"
+    saved.racials.mergeInto = nil
+    tracker:ResetPositions()
+    tracker:ApplyMergeLayout()
+end
+assert(consumableScans == 1, "initialization and managed food/water must share one consumable scan")
 EditModeManagerFrame.scripts.OnShow(EditModeManagerFrame)
 assert(editMode:IsInEditMode(), "the bundled library must enter Edit Mode before CT selections can be clicked")
 
@@ -461,4 +494,140 @@ local selection = editMode.frameSelections[tracker.frames.racials]
 selection.scripts.OnMouseDown(selection)
 assert(not editMode.internal.dialog:IsShown(), "combat must not reopen a cleaned-up Edit Mode dialog")
 inCombat = false
-print("Combat Tracker Edit Mode smoke test: native controls, merged settings, and cleanup")
+
+-- Exercise the settings actions against these live anchors rather than just saved coordinates.
+local reset, geometry
+addon.SettingsUI = setmetatable({
+    Page = function() return {} end,
+    Button = function(_, _, label, action) if label == "Reset Positions" then reset = action end end,
+    Dropdown = function(_, id, _, _, _, set)
+        if id == "combatTracker_frames_consumables_layout" then geometry = set end
+    end,
+}, { __index = function() return function() end end })
+assert(loadfile("Config/CombatTracker.lua"))("MathWroQOL", addon)
+addon.SettingsUI.BuildCombatTracker({})
+local db = addon.db.combatTracker
+local positions = {
+    racials = { -220, 200 }, trinkets = { 0, 200 },
+    consumables = { 220, 200 }, foodWater = { 220, 140 },
+}
+local failures = {}
+local function expect(condition, message)
+    if not condition then failures[#failures + 1] = message end
+end
+local function defaultPosition(key)
+    local frame = tracker.frames[key]
+    local x, y = frame:GetCenter()
+    return x == 960 + positions[key][1] and y == 540 + positions[key][2]
+end
+db.enabled = true
+db.frames.foodWater.enabled = false
+tracker:Apply()
+for key, frame in pairs(tracker.frames) do
+    frame:SetPoint("CENTER", UIParent, "CENTER", 363, -201)
+    local saved = db.frames[key]
+    saved.point, saved.x, saved.y = "CENTER", 363, -201
+end
+local scans = consumableScans
+reset()
+expect(consumableScans == scans, "Reset Positions must not rescan inventory")
+for key, position in pairs(positions) do
+    local saved = db.frames[key]
+    expect(defaultPosition(key), "Reset Positions must move the live " .. key .. " anchor")
+    expect(saved.point == "CENTER" and saved.x == position[1] and saved.y == position[2],
+        "Reset Positions must persist " .. key .. " defaults instead of its old live point")
+end
+db.frames.trinkets.mergeInto = nil
+db.frames.foodWater.enabled = true
+tracker:Apply()
+expect(defaultPosition("trinkets") and defaultPosition("foodWater"),
+    "unmerge and re-enable must not restore pre-reset anchor coordinates")
+db.frames.consumables.growDirection = "centerH"
+db.frames.consumables.iconWidth = 37
+consumables.poolSize = 2
+tracker:Apply()
+scans = consumableScans
+geometry("vertical")
+expect(consumableScans == scans and consumables.buttons[2].relativePoint == "TOPLEFT"
+        and consumables.buttons[2].x == 0 and consumables.buttons[2].y < 0,
+    "changing layout must move live icons without a bag scan")
+
+local framesDB = db.frames
+framesDB.trinkets.mergeInto = "racials"
+framesDB.racials.mergeInto = "consumables"
+tracker:Apply()
+expect(tracker.frames.trinkets:IsShown() and trinkets.buttons[1].relativeTo == tracker.frames.trinkets
+        and not tracker.frames.racials:IsShown() and racials.buttons[1].relativeTo == tracker.frames.consumables,
+    "saved chain must fall back standalone at the source, without icons anchored to a merged target")
+framesDB.consumables.mergeInto = "trinkets"
+tracker:Apply()
+expect(tracker.frames.trinkets:IsShown() and tracker.frames.racials:IsShown() and tracker.frames.consumables:IsShown(),
+    "saved merge cycle must keep all three anchors selectable")
+framesDB.racials.mergeInto, framesDB.consumables.mergeInto = nil, nil
+framesDB.racials.enabled = false
+tracker:Apply()
+expect(tracker.frames.trinkets:IsShown() and trinkets.buttons[1].relativeTo == tracker.frames.trinkets,
+    "turning a merge target off must return its contributors to visible standalone anchors")
+framesDB.racials.enabled = true
+tracker:Apply()
+expect(not tracker.frames.trinkets:IsShown() and trinkets.buttons[1].relativeTo == tracker.frames.racials,
+    "re-enabling a valid host must resume the saved merge")
+
+local groups = {}
+libraries.Masque = {
+    Group = function(_, _, name)
+        if groups[name] then return groups[name] end
+        local group = { registered = {}, adds = 0, removes = 0, skins = 0 }
+        function group:AddButton(button)
+            expect(not self.registered[button], "Masque attempted to register the same pool button twice")
+            self.registered[button] = true
+            self.adds = self.adds + 1
+        end
+        function group:RemoveButton(button)
+            expect(self.registered[button], "Masque attempted to remove a button it did not own")
+            self.registered[button] = nil
+            self.removes = self.removes + 1
+        end
+        function group:ReSkin(button)
+            expect(self.registered[button], "layout sent Masque an unregistered button")
+            self.skins = self.skins + 1
+        end
+        function group:RegisterCallback(callback)
+            expect(not self.callback, "re-enabling Masque must reuse its registered callback")
+            self.callback = callback
+        end
+        groups[name] = group
+        return group
+    end,
+}
+db.masque.enabled = true
+tracker:Apply()
+local masqueConsumables = groups["CT Consumables"]
+expect(masqueConsumables.adds == 2, "first Masque enable must register the existing pool")
+consumables.poolSize = 3
+consumables:RebuildIcons()
+expect(masqueConsumables.adds == 3, "pool growth must register only the newly created button")
+local skins = masqueConsumables.skins
+tracker:LayoutSection("consumables")
+expect(masqueConsumables.skins == skins + 3, "layout must reskin each button in its lexical group")
+masqueConsumables.callback()
+db.masque.enabled = false
+tracker:Apply()
+expect(masqueConsumables.removes == 3 and not next(masqueConsumables.registered),
+    "disabling Masque must remove the full pool")
+scans = consumableScans
+local queued = #timers
+masqueConsumables.callback()
+expect(#timers == queued, "Masque callback must be inert while disabled")
+for _, callback in ipairs(timers) do callback() end
+expect(consumableScans == scans, "already queued skin changes must not scan after disable")
+db.masque.enabled = true
+tracker:Apply()
+expect(masqueConsumables.adds == 6 and masqueConsumables.registered[consumables.buttons[3]],
+    "re-enabling Masque must register the pool again")
+db.enabled = false
+tracker:Apply()
+expect(masqueConsumables.removes == 6 and not next(masqueConsumables.registered),
+    "master disable must remove all Masque registrations")
+assert(#failures == 0, table.concat(failures, "\n"))
+print("Combat Tracker Edit Mode smoke: native controls, reset, topology, geometry, and Masque PASS")

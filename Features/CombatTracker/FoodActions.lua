@@ -1,7 +1,7 @@
 local _, addon = ...
 local CT = addon.combatTracker
 local actions = {}
-local eventFrame, editMode
+local editMode, callbacksRegistered
 
 local function enabled()
     local db = addon.db.combatTracker
@@ -66,23 +66,13 @@ local function createAction(index, host)
 end
 
 local function ensureCallbacks()
-    if eventFrame then return end
-    eventFrame = CreateFrame("Frame")
-    eventFrame:SetScript("OnEvent", function(_, event)
-        if not enabled() then
-            CT:UpdateFoodActions()
-            return
-        end
-        if event == "PLAYER_REGEN_ENABLED" then
-            -- Bag selection may have changed while combat actions were inert.
-            -- Also handles an enabled cold /reload in combat with no later bag event.
-            CT.sections.consumables:RebuildIcons()
-        end
-        CT:UpdateFoodActions()
-    end)
+    if callbacksRegistered then return end
+    callbacksRegistered = true
     editMode = LibStub and LibStub("LibEditMode", true)
     if editMode then
-        local function update() CT:UpdateFoodActions() end
+        local function update()
+            if enabled() then CT:UpdateFoodActions() end
+        end
         editMode:RegisterCallback("enter", update)
         editMode:RegisterCallback("exit", update)
     end
@@ -91,14 +81,10 @@ end
 function CT:UpdateFoodActions()
     if not enabled() then
         for _, action in ipairs(actions) do clearAction(action) end
-        if eventFrame then eventFrame:UnregisterAllEvents() end
         return
     end
 
-    -- Register the inert regen listener before deferring cold combat creation.
     ensureCallbacks()
-    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     if InCombatLockdown() or editing() then
         for _, action in ipairs(actions) do clearAction(action) end
         return

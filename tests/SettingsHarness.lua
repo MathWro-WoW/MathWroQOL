@@ -289,12 +289,12 @@ function H.snapshot(value)
 end
 function H.catalogs()
     local addon = H.addon
-    local tracker = { sections = {} }
-    function tracker:RegisterSection(section) self.sections[section.name] = section end
-    addon.combatTracker = tracker
-    assert(loadfile("Features/CombatTracker_Consumables.lua"))("MathWroQOL", addon)
-    tracker.sections.racials = { _allRacialNames = { { name = "Stoneform" }, { name = "Fireblood" } } }
     local count = #addon.features
+    assert(loadfile("Features/CombatTracker/Tracker.lua"))("MathWroQOL", addon)
+    local tracker = addon.combatTracker
+    assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
+    tracker:RegisterSection({ name = "racials", _allRacialNames = { { name = "Stoneform" }, { name = "Fireblood" } } })
+    tracker:RegisterSection({ name = "trinkets" })
     assert(loadfile("Features/ExternalTracker.lua"))("MathWroQOL", addon)
     -- Exercise real catalogs without initializing gameplay displays in a Settings fixture.
     for index = #addon.features, count + 1, -1 do table.remove(addon.features, index) end

@@ -8,6 +8,7 @@ local entries = { [101] = { 11, 12 }, [102] = { 21, 22 }, [103] = { 31 },
     [104] = { 41, 42, 43, 44 }, [105] = { 51, 52 } }
 local spells = { [41] = 1279609, [42] = 1279610, [43] = 1279612, [44] = 1279613 }
 local staged, submitted, editable, ready, rejectNode, rejectCommit = {}, nil, true, true, nil, false
+local onCommit
 local writes, rollbacks = 0, 0
 local Frame = {}
 Frame.__index = Frame
@@ -148,7 +149,9 @@ C_Traits = {
     CommitConfig = function(config)
         assert(config == 900)
         if rejectCommit then return false end
-        submitted = staged; staged = {}; ready = false; return true
+        submitted = staged; staged = {}; ready = false
+        if onCommit then return onCommit() end
+        return true
     end,
     RollbackConfig = function() rollbacks = rollbacks + 1; staged = {}; return true end,
 }
@@ -168,7 +171,7 @@ end }
 local addon = { db = { folioEquipmentSets = { enabled = false, characters = {} } } }
 function addon:RegisterFeature(feature) self.feature = feature end
 function addon:NotifyFeature(name) assert(name == "folioEquipmentSets"); self.feature:Apply() end
-assert(loadfile("Config.lua"))("MathWroQOL", addon)
+assert(loadfile("Config/FolioEquipmentSets.lua"))("MathWroQOL", addon)
 local function fire(event, ...)
     for _, frame in ipairs(frames) do
         if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end
@@ -266,6 +269,104 @@ submitted = nil; ready = true
 before = writes
 flush()
 assert(writes == before and committed[104] == 41, "failed asynchronous commit must not be treated as a successful restore")
+
+-- A matching failure fired inside submission must not cause a second rollback.
+onCommit = function()
+    submitted = nil
+    fire("CONFIG_COMMIT_FAILED", 900)
+    staged[104] = 43
+    return false
+end
+rollbackBefore = rollbacks
+assert(not feature:ApplySet(1))
+assert(staged[104] == 43 and rollbacks == rollbackBefore,
+    "a reported commit failure must not roll back staging that now belongs to manual edits")
+onCommit = nil; staged = {}; ready = true
+
+local function failWithQueuedSet()
+    resetChoices(true)
+    committed[104] = 44
+    assert(feature:ApplySet(1))
+    fire("EQUIPMENT_SWAP_FINISHED", true, 2)
+    submitted = nil
+    fire("CONFIG_COMMIT_FAILED", 900)
+end
+
+-- A newer linked swap supersedes the queued set even while readiness is delayed.
+sets[4] = "Mastery"
+resetChoices(false); committed[104] = 43
+assert(feature:SaveSet(4))
+failWithQueuedSet()
+flush()
+fire("EQUIPMENT_SWAP_FINISHED", true, 4)
+before, rollbackBefore = writes, rollbacks
+combat = true; ready = true
+flush()
+assert(writes == before, "the newer set must not stage in combat")
+combat = false; fire("PLAYER_REGEN_ENABLED")
+flush()
+finishCommit()
+assert(committed[104] == 43 and committed[101] == 11 and writes == before + 4 and rollbacks == rollbackBefore,
+    "the newest linked setup must supersede the earlier queued setup after a failure")
+assert(feature:ClearSet(4))
+sets[4] = nil
+
+-- A newer set must survive a failed commit without touching unfinished manual edits.
+failWithQueuedSet()
+before, rollbackBefore = writes, rollbacks
+flush()
+assert(writes == before, "the newer set must wait while Folio is busy")
+ready = true; staged[104] = 43
+flush()
+assert(writes == before and staged[104] == 43 and rollbacks == rollbackBefore,
+    "the newer set must not stage or roll back while manual edits are present")
+staged = {}
+flush()
+finishCommit()
+assert(committed[104] == 41 and committed[101] == 12 and writes == before + 1 and rollbacks == rollbackBefore,
+    "the queued Havoc setup must commit when Folio is ready and clear, without retrying the failed setup")
+
+failWithQueuedSet()
+fire("EQUIPMENT_SWAP_FINISHED", true, 3)
+ready = true; before = writes
+flush()
+assert(writes == before and committed[104] == 44, "an unlinked swap must cancel the post-failure handoff")
+
+for _, case in ipairs({
+    { "unlinked swap", function() fire("EQUIPMENT_SWAP_FINISHED", true, 3) end },
+    { "unidentified swap", function() fire("EQUIPMENT_SWAP_FINISHED", true) end },
+    { "cleared snapshot", function() assert(feature:ClearSet(2)) end },
+    { "deleted set", function() sets[2] = nil; fire("EQUIPMENT_SETS_CHANGED") end },
+}) do
+    local snapshot, name = saved[2], sets[2]
+    failWithQueuedSet()
+    for _ = 1, 29 do flush() end
+    case[2]()
+    ready = true
+    before = writes
+    fire("EQUIPMENT_SWAP_FINISHED", true, 1)
+    assert(writes > before, case[1] .. " must not defer a fresh linked swap behind the canceled retry")
+    finishCommit()
+    assert(committed[104] == 42, case[1] .. " must not prevent the fresh linked setup from committing")
+    saved[2], sets[2] = snapshot, name
+end
+
+failWithQueuedSet()
+before = writes
+for _ = 1, 40 do flush() end
+assert(#timers == 0, "a busy Folio must not leave the queued setup polling indefinitely")
+ready = true; fire("PLAYER_REGEN_ENABLED"); flush()
+assert(writes == before, "a timed-out handoff must not apply on a later combat exit")
+
+failWithQueuedSet()
+addon.db.folioEquipmentSets.enabled = false
+feature:Apply()
+addon.db.folioEquipmentSets.enabled = true
+feature:Apply()
+ready = true; before = writes
+flush()
+assert(writes == before, "re-enabling must not revive the post-failure handoff canceled by disable")
+
 -- Latest completed gear-set request wins when combat deferred an earlier one.
 combat = true
 fire("EQUIPMENT_SWAP_FINISHED", true, 1)

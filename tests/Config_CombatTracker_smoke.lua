@@ -56,6 +56,50 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set("combatTracker_frames_consumables_mergeInto", "none")
     assert(frame.mergeInto == nil and H.setting("combatTracker_frames_consumables_gridCols").row.shown)
 
+    local function offers(source, target)
+        for _, option in ipairs(H.options("combatTracker_frames_" .. source .. "_mergeInto")) do
+            if option.value == target then return true end
+        end
+        return false
+    end
+    local frames = addon.db.combatTracker.frames
+    local racialMerge = "combatTracker_frames_racials_mergeInto"
+    local trinketMerge = "combatTracker_frames_trinkets_mergeInto"
+    H.set(racialMerge, "trinkets")
+    local chainOffered = offers("trinkets", "consumables")
+    local cycleOffered = offers("trinkets", "racials")
+    H.set(trinketMerge, "consumables")
+    assert(not chainOffered and not cycleOffered and frames.trinkets.mergeInto == nil,
+        "a host with contributors must not be offered or accept merging into another section")
+    H.set("combatTracker_frames_trinkets_enabled", false)
+    -- The native setter skips writes when the requested value matches the getter.
+    H.set(racialMerge, "none")
+    assert(frames.racials.mergeInto == nil, "Standalone must clear a saved merge while its host is disabled")
+    H.set("combatTracker_frames_trinkets_enabled", true)
+    assert(H.get(racialMerge) == "none", "an explicitly cleared merge must not return on host re-enable")
+    H.set(racialMerge, "trinkets")
+    H.set("combatTracker_frames_trinkets_enabled", false)
+    H.setting(racialMerge):SetValueToDefault()
+    assert(frames.racials.mergeInto == nil, "Defaults must clear an unavailable saved merge")
+    H.set("combatTracker_frames_trinkets_enabled", true)
+    H.set(racialMerge, "trinkets")
+    H.set("combatTracker_frames_trinkets_enabled", false)
+    local unavailable = H.get(racialMerge)
+    assert(unavailable ~= "none" and offers("racials", unavailable) and not offers("racials", "trinkets")
+        and H.setting("combatTracker_frames_racials_layout").row.shown,
+        "a disabled target must be unavailable and show the source's standalone controls")
+    H.set(racialMerge, "foodWater")
+    assert(frames.racials.mergeInto == "trinkets",
+        "a direct setting write cannot merge an ordinary section into independent food/water")
+    H.set("combatTracker_frames_trinkets_enabled", true)
+    assert(H.get(racialMerge) == "trinkets", "re-enabling the target must resume the saved merge")
+    H.set(racialMerge, "none")
+    H.set(trinketMerge, "consumables")
+    H.set(racialMerge, "trinkets")
+    assert(not offers("racials", "trinkets") and frames.racials.mergeInto == nil,
+        "a merged section must not be offered or accept becoming a host")
+    H.set(trinketMerge, "none")
+
     H.click("Edit Exclusions")
     H.input("321, invalid")
     assert(H.popup and not next(addon.db.combatTracker.frames.trinkets.excludedItems))

@@ -2,7 +2,7 @@
 ## Title: MathWro QOL
 ## Notes: Quality of Life improvements by MathWro
 ## Author: MathWro
-## Version: 1.25.1
+## Version: 1.25.2
 ## X-Curse-Project-ID: 1482222
 ## OptionalDeps: ElvUI, EllesmereUI, EllesmereUIActionBars, EllesmereUIRaidFrames, EllesmereUICooldownManager, Masque, CooldownManagerCentered, LibSharedMedia-3.0, SharedMedia, SharedMedia_MyMedia, PallyPower
 ## SavedVariables: MathWroQOLDB
@@ -27,6 +27,7 @@ Config\Simple.lua
 Config\CombatTracker.lua
 Config\ExternalTracker.lua
 Config\Integrations.lua
+Config\FolioEquipmentSets.lua
 Config.lua
 Features\VehicleBar.lua
 Features\BuffHealthColor.lua
@@ -41,11 +42,11 @@ Features\PallyPower.lua
 Features\CombatLog.lua
 Features\CVarSettings.lua
 Features\EditModeNudge.lua
-Features\CombatTracker.lua
-Features\CombatTracker_Racials.lua
-Features\CombatTracker_Trinkets.lua
-Features\CombatTracker_Consumables.lua
-Features\CombatTracker_FoodActions.lua
-Features\CombatTracker_FoodMacros.lua
+Features\CombatTracker\Tracker.lua
+Features\CombatTracker\Racials.lua
+Features\CombatTracker\Trinkets.lua
+Features\CombatTracker\Consumables.lua
+Features\CombatTracker\FoodActions.lua
+Features\CombatTracker\FoodMacros.lua
 Features\ExternalTracker.lua
 Features\FolioEquipmentSets.lua

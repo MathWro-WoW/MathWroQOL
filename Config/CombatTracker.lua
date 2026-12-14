@@ -63,6 +63,7 @@ function UI.BuildCombatTracker(parentCategory)
         if SettingsPanel:IsShown() and SettingsPanel:GetCurrentCategory() == page.category then UI.Refresh(page) end
     end)
     local selectedItem = 0
+    local tracker = addon.combatTracker
     local macroStatus = "Creates MQOL Food and MQOL Water in General Macros. Updates follow this character's selections after combat."
 
     local function db()
@@ -262,29 +263,40 @@ function UI.BuildCombatTracker(parentCategory)
                 watch = { "combatTracker_enabled" },
             })
 
-        local mergeOptions = { { label = "Standalone", value = "none" } }
-        for _, other in ipairs(SECTION_KEYS) do
-            if other ~= key then
-                mergeOptions[#mergeOptions + 1] = {
-                    label = "-> " .. SECTION_NAMES[other],
-                    value = other,
-                }
-            end
-        end
-
         local function standalone()
-            return (frameDB(key).mergeInto or "none") == "none"
+            return tracker:GetHostKey(key) == key
         end
 
-        UI.Dropdown(page, frameID(key, "mergeInto"), "Merge into", "none",
-            function() return frameDB(key).mergeInto or "none" end,
-            function(value)
-                if value == "none" then
-                    frameDB(key).mergeInto = nil
-                else
-                    frameDB(key).mergeInto = value
+        local function mergeOptions()
+            local options = { { label = "Standalone", value = "none" } }
+            local savedTarget = frameDB(key).mergeInto
+            if savedTarget and standalone() then
+                local name = SECTION_NAMES[savedTarget] or "Saved destination"
+                options[#options + 1] = { label = name .. " (unavailable)", value = "unavailable" }
+            end
+            for _, other in ipairs(SECTION_KEYS) do
+                if tracker:CanMergeInto(key, other) then
+                    options[#options + 1] = { label = "-> " .. SECTION_NAMES[other], value = other }
                 end
-                changed()
+            end
+            return options
+        end
+
+        local mergeID = frameID(key, "mergeInto")
+
+        UI.Dropdown(page, mergeID, "Merge into", "none",
+            function()
+                local host = tracker:GetHostKey(key)
+                -- A saved fallback must differ from Standalone so the native setter can clear it.
+                return host ~= key and host or (frameDB(key).mergeInto and "unavailable" or "none")
+            end,
+            function(value)
+                if value ~= "none" and not tracker:CanMergeInto(key, value) then
+                    C_Timer.After(0, function() Settings.NotifyUpdate("MathWroQOL_" .. mergeID) end)
+                    return
+                end
+                frameDB(key).mergeInto = value ~= "none" and value or nil
+                tracker:ApplyMergeLayout()
             end,
             mergeOptions,
             {
@@ -292,13 +304,14 @@ function UI.BuildCombatTracker(parentCategory)
                 guard = function() return sectionEnabled(key) end,
                 watch = frameWatch(key),
                 refresh = true,
+                tooltip = "Merge only into an enabled standalone section. If a saved host is unavailable, this section displays on its own.",
             })
 
         UI.Dropdown(page, frameID(key, "layout"), "Layout", "horizontal",
             function() return frameDB(key).layout or "horizontal" end,
             function(value)
                 frameDB(key).layout = value
-                changed()
+                tracker:LayoutSection(key)
             end,
             LAYOUT_OPTIONS,
             {
@@ -313,7 +326,7 @@ function UI.BuildCombatTracker(parentCategory)
             function() return tonumber(frameDB(key).gridCols) or 2 end,
             function(value)
                 frameDB(key).gridCols = value
-                changed()
+                tracker:LayoutSection(key)
             end,
             COLUMN_OPTIONS,
             {
@@ -329,7 +342,7 @@ function UI.BuildCombatTracker(parentCategory)
             function() return frameDB(key).growDirection or "growRight" end,
             function(value)
                 frameDB(key).growDirection = value
-                changed()
+                tracker:LayoutSection(key)
             end,
             GROW_OPTIONS,
             {
@@ -352,22 +365,11 @@ function UI.BuildCombatTracker(parentCategory)
         end)
 
     UI.Button(page, "Restore default frame positions", "Reset Positions", function()
-        local positions = {
-            racials = { x = -220, y = 200 },
-            trinkets = { x = 0, y = 200 },
-            consumables = { x = 220, y = 200 },
-            foodWater = { x = 220, y = 140 },
-        }
-        for key, position in pairs(positions) do
-            local frame = frameDB(key)
-            frame.point, frame.x, frame.y = "CENTER", position.x, position.y
-        end
-        changed()
+        tracker:ResetPositions()
     end)
 
     buildSection("racials")
     UI.Text(page, "Choose which racial abilities to show.")
-    local tracker = addon.combatTracker
     local racials = tracker and tracker.sections and tracker.sections.racials
     for _, entry in ipairs(racials and racials._allRacialNames or {}) do
         local name = entry.name
@@ -655,7 +657,7 @@ function UI.BuildCombatTracker(parentCategory)
         function() return db().masque.enabled == true end,
         function(value)
             db().masque.enabled = value
-            changed()
+            tracker:ApplyMasque()
         end,
         {
             enabled = masqueEnabled,
@@ -665,7 +667,7 @@ function UI.BuildCombatTracker(parentCategory)
         })
     UI.Text(page, function()
         if masqueAvailable() then
-            return "When enabled, Masque groups appear under MathWroQOL: CT Racials, CT Trinkets, CT Consumables."
+            return "When enabled, Masque groups appear under MathWroQOL: CT Racials, CT Trinkets, CT Consumables, and CT Food & Water."
         end
         return "Install the Masque addon to enable icon skinning."
     end)

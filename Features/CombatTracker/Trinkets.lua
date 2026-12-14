@@ -37,15 +37,15 @@ function trinkets:RebuildIcons()
         return
     end
 
-    local active = {}  -- { slotID, isOnUse, spellID, icon }
+    local active = {}  -- { slotID, isOnUse, icon }
     local excludedItems = frameDb.excludedItems or {}
     for _, slotID in ipairs(TRINKET_SLOTS) do
         local itemID = GetInventoryItemID("player", slotID)
         if itemID and not excludedItems[itemID] then
-            local spellName, spellID = C_Item.GetItemSpell(itemID)
-            local isOnUse            = spellName ~= nil
-            local icon               = GetInventoryItemTexture("player", slotID)
-            local isCached           = C_Item.IsItemDataCachedByID(itemID)
+            local spellName = C_Item.GetItemSpell(itemID)
+            local isOnUse = spellName ~= nil
+            local icon = GetInventoryItemTexture("player", slotID)
+            local isCached = C_Item.IsItemDataCachedByID(itemID)
 
             if not icon or not isCached then
                 requestItemData(itemID)
@@ -55,37 +55,15 @@ function trinkets:RebuildIcons()
                 table.insert(active, {
                     slotID = slotID,
                     isOnUse = isOnUse,
-                    spellID = spellID,
                     icon = icon,
                 })
             end
         end
     end
 
-    -- Register any pre-existing pool buttons with Masque (if active)
-    local mg = CT._masqueGroups()
-    if mg and addon.db.combatTracker.masque.enabled and mg[self.name] then
-        for _, btn in ipairs(self.buttons) do
-            if not btn._masqueRegistered then
-                CT._registerButtonMasque(mg[self.name], btn)
-                btn._masqueRegistered = true
-            end
-        end
-    end
-
     -- Grow pool if needed
-    local hostKey = CT:GetHostKey(self.name)
-    local frameW  = addon.db.combatTracker.frames[hostKey].iconWidth
-    local frameH  = addon.db.combatTracker.frames[hostKey].iconHeight
     while #self.buttons < #active do
-        local btn = CT.CreateButton()
-        btn._sectionName = self.name
-        btn:SetSize(frameW, frameH)  -- pre-size before Masque registers the button
-        if mg and addon.db.combatTracker.masque.enabled and mg[self.name] then
-            CT._registerButtonMasque(mg[self.name], btn)
-            btn._masqueRegistered = true
-        end
-        table.insert(self.buttons, btn)
+        table.insert(self.buttons, CT.CreateButton(self.name))
     end
 
     -- Update pool entries
@@ -95,12 +73,10 @@ function trinkets:RebuildIcons()
             btn.icon:SetTexture(entry.icon)
             btn._slotID  = entry.slotID
             btn._isOnUse = entry.isOnUse
-            btn._spellID = entry.spellID
             btn:Show()
         else
             btn._slotID  = nil
             btn._isOnUse = nil
-            btn._spellID = nil
             btn:Hide()
         end
     end

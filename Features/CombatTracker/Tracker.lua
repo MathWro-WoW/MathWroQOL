@@ -1,8 +1,16 @@
 local _, addon = ...
 
--- Section registry — populated by CombatTracker_*.lua files at load time
+-- Section registry — populated by the section modules at load time
 local sections    = {}   -- ordered list: { racials, trinkets, consumables }
 local sectionMap  = {}   -- keyed by name
+local masqueGroups
+local rebuildingSections = false
+local DEFAULT_POSITIONS = {
+    racials = { point = "CENTER", x = -220, y = 200 },
+    trinkets = { point = "CENTER", x = 0, y = 200 },
+    consumables = { point = "CENTER", x = 220, y = 200 },
+    foodWater = { point = "CENTER", x = 220, y = 140 },
+}
 
 local CT = {
     name     = "combatTracker",
@@ -20,11 +28,24 @@ function CT:RegisterSection(def)
     sectionMap[def.name] = def
 end
 
+local function masqueEnabled()
+    local db = addon.db.combatTracker
+    return db.enabled and db.masque.enabled
+end
+
+local function registerButtonWithMasque(button, sectionName)
+    local group = masqueGroups and masqueGroups[sectionName]
+    if not group or button._masqueRegistered then return end
+    button:SetNormalTexture("")
+    group:AddButton(button, { Icon = button.icon, Cooldown = button.cooldown }, "Legacy", true)
+    button._masqueRegistered = true
+end
+
 -- ── Shared button factory ─────────────────────────────────────────────────────
 
 -- Creates a single icon button parented to UIParent.
 -- Sections call this to grow their pool as needed.
-function CT.CreateButton()
+function CT.CreateButton(sectionName)
     local btn = CreateFrame("Button", nil, UIParent)
     btn:SetSize(36, 36)
     btn:SetFrameLevel(5)
@@ -51,7 +72,12 @@ function CT.CreateButton()
     countText:Hide()
     btn.countText = countText
 
-    btn._sectionName = nil  -- set by section when added to pool
+    btn._sectionName = sectionName
+    if sectionName and masqueGroups and masqueEnabled() then
+        local host = addon.db.combatTracker.frames[CT:GetHostKey(sectionName)]
+        btn:SetSize(host.iconWidth, host.iconHeight)
+        registerButtonWithMasque(btn, sectionName)
+    end
 
     return btn
 end
@@ -122,17 +148,44 @@ end
 
 -- ── Merge helper ──────────────────────────────────────────────────────────────
 
--- Returns the key of the frame that should host this section's icons.
--- If the section merges into another valid section, returns that section's key.
--- Otherwise returns the section's own key.
+local function sectionEnabled(key)
+    local db = addon.db.combatTracker
+    local parent = sectionMap[key].managedBy
+    return db.enabled and db.frames[key].enabled and (not parent or db.frames[parent].enabled)
+end
+
+local function mergeRoute(key, target)
+    return key ~= target and sectionMap[target] and not sectionMap[target].managedBy
+        and not sectionMap[key].managedBy
+end
+
+local function eligibleTarget(key, target)
+    return mergeRoute(key, target) and addon.db.combatTracker.frames[target].enabled
+end
+
+-- A saved route is usable only if the target has no eligible outgoing route.
+-- Do not flatten chains or mutate saved preferences when a host is unavailable.
 function CT:GetHostKey(key)
-    local db     = addon.db.combatTracker
-    local target = db.frames[key].mergeInto
-    if sectionMap[key].managedBy then return key end
-    if target and target ~= key and self.frames[target] and not sectionMap[target].managedBy then
+    local frames = addon.db.combatTracker.frames
+    local target = frames[key].mergeInto
+    if sectionEnabled(key) and eligibleTarget(key, target)
+        and not eligibleTarget(target, frames[target].mergeInto) then
         return target
     end
     return key
+end
+
+function CT:CanMergeInto(key, target)
+    if not eligibleTarget(key, target) then return false end
+    if self:GetHostKey(key) == target then return true end
+    if mergeRoute(target, addon.db.combatTracker.frames[target].mergeInto) then return false end
+    -- Reject new merges from a host, even if a contributor is temporarily off.
+    for _, sec in ipairs(sections) do
+        if addon.db.combatTracker.frames[sec.name].mergeInto == key and mergeRoute(sec.name, key) then
+            return false
+        end
+    end
+    return true
 end
 
 -- ── Layout engine ─────────────────────────────────────────────────────────────
@@ -141,13 +194,14 @@ end
 -- Includes icons from sections that have mergeInto == key.
 -- Called by section:RebuildIcons() and CT:Apply().
 function CT:LayoutSection(key)
+    if rebuildingSections then return end
+
     local db      = addon.db.combatTracker
     local frameDb = db.frames[key]
     local frame   = self.frames[key]
-    if not frame then return end
+    if not frame or not sectionEnabled(key) or self:GetHostKey(key) ~= key then return end
 
-    local MSQ      = LibStub and LibStub("Masque", true)
-    local masqueOn = MSQ and db.masque.enabled and masqueGroups ~= nil
+    local masqueOn = masqueGroups and masqueEnabled()
 
     -- Collect icons: host section first, then merged-in sections in registration order
     local icons = {}
@@ -172,8 +226,28 @@ function CT:LayoutSection(key)
     local growDir  = frameDb.growDirection or "growRight"
     local padding  = 2
 
-    -- Snapshot the stable anchor edge BEFORE any resize so it stays fixed
-    -- when icons are added or removed.
+    -- Compute new frame size
+    local newW, newH
+    if #icons > 0 then
+        local totalCols, totalRows
+        if layout == "horizontal" then
+            totalCols, totalRows = #icons, 1
+        elseif layout == "vertical" then
+            totalCols, totalRows = 1, #icons
+        else
+            totalCols = math.min(#icons, cols)
+            totalRows = math.ceil(#icons / cols)
+        end
+        newW = totalCols * w + (totalCols - 1) * padding
+        newH = totalRows * h + (totalRows - 1) * padding
+    else
+        newW, newH = w, h
+    end
+
+    -- Convert a centered position (including a reset) using its new footprint.
+    -- After that conversion, keep the chosen growth edge stable across resizes.
+    local wasCentered = frameDb.point == "CENTER"
+    if wasCentered then frame:SetSize(newW, newH) end
     local scW, scH = UIParent:GetWidth(), UIParent:GetHeight()
     local stableAnchor, stableX, stableY
     if growDir == "growLeft" then
@@ -224,38 +298,19 @@ function CT:LayoutSection(key)
             btn:SetPoint("TOPLEFT", frame, "TOPLEFT", col * (w + padding), -(row * (h + padding)))
         end
 
-        if masqueOn and btn._sectionName and masqueGroups[btn._sectionName] then
+        if masqueOn and btn._masqueRegistered then
             masqueGroups[btn._sectionName]:ReSkin(btn)
         end
     end
 
-    -- Compute new frame size
-    local newW, newH
-    if #icons > 0 then
-        local totalCols, totalRows
-        if layout == "horizontal" then
-            totalCols, totalRows = #icons, 1
-        elseif layout == "vertical" then
-            totalCols, totalRows = 1, #icons
-        else
-            totalCols = math.min(#icons, cols)
-            totalRows = math.ceil(#icons / cols)
-        end
-        newW = totalCols * w + (totalCols - 1) * padding
-        newH = totalRows * h + (totalRows - 1) * padding
-    else
-        newW, newH = w, h
-    end
-
     -- Resize and re-anchor at the stable edge so icons don't drift when count changes
-    frame:SetSize(newW, newH)
+    if not wasCentered then frame:SetSize(newW, newH) end
     frame:ClearAllPoints()
     frame:SetPoint(stableAnchor, UIParent, stableAnchor, stableX, stableY)
     frame:SetClampedToScreen(true)
     frameDb.point = stableAnchor
     frameDb.x     = math.floor(stableX + 0.5)
     frameDb.y     = math.floor(stableY + 0.5)
-    if self.UpdateFoodActions then self:UpdateFoodActions() end
 end
 
 local FONT_OPTIONS = {
@@ -266,10 +321,7 @@ local FONT_OPTIONS = {
 }
 
 local function canEditSection(key)
-    local db = addon.db.combatTracker
-    local parent = sectionMap[key].managedBy
-    return db.enabled and db.frames[key].enabled
-        and (not parent or db.frames[parent].enabled) and not InCombatLockdown()
+    return sectionEnabled(key) and not InCombatLockdown()
 end
 
 function CT:UpdateSectionFrameSettings(frame, key, LibEditMode)
@@ -452,78 +504,86 @@ function CT:CreateSectionFrame(key)
             db.frames[key].x     = math.floor(x + 0.5)
             db.frames[key].y     = math.floor(y + 0.5)
             CT:LayoutSection(CT:GetHostKey(key))
-        end, {
-            point = frameDb.point or "CENTER",
-            x     = frameDb.x or 0,
-            y     = frameDb.y or 0,
-        }, displayName)
+        end, DEFAULT_POSITIONS[key], displayName)
         self:UpdateSectionFrameSettings(frame, key, LibEditMode)
     end
 
     return frame
 end
 
+function CT:ResetPositions()
+    local frames = addon.db.combatTracker.frames
+    for key, position in pairs(DEFAULT_POSITIONS) do
+        local saved = frames[key]
+        saved.point, saved.x, saved.y = position.point, position.x, position.y
+        local frame = self.frames[key]
+        if frame then
+            frame:ClearAllPoints()
+            frame:SetPoint(position.point, UIParent, position.point, position.x, position.y)
+        end
+    end
+end
+
+local function updateAnchors(self)
+    self:RefreshSectionFrameSettings()
+    for _, sec in ipairs(sections) do
+        local key = sec.name
+        local frame = self.frames[key]
+        if frame then frame:SetShown(sectionEnabled(key) and self:GetHostKey(key) == key or false) end
+    end
+end
+
+local function relayoutHosts(self)
+    for _, sec in ipairs(sections) do
+        local key = sec.name
+        if sectionEnabled(key) and self:GetHostKey(key) == key then self:LayoutSection(key) end
+    end
+end
+
+function CT:ApplyMergeLayout()
+    updateAnchors(self)
+    relayoutHosts(self)
+end
+
 -- ── Feature contract ──────────────────────────────────────────────────────────
 
 function CT:Initialize()
-    local db = addon.db.combatTracker
-
-    -- Create one anchor frame per section
+    -- Register inert anchors and section events before the first apply.
     for _, sec in ipairs(sections) do
         self.frames[sec.name] = self:CreateSectionFrame(sec.name)
     end
-    self:RefreshSectionFrameSettings()
 
-    -- Let each section set up its event frame and do initial icon scan
     for _, sec in ipairs(sections) do
-        if not sec.managedBy then
-            if sec.Initialize then sec:Initialize() end
-            sec:RebuildIcons()
-        end
+        if not sec.managedBy and sec.Initialize then sec:Initialize() end
     end
 
     self:Apply()
 end
 
 function CT:Apply()
-    local db = addon.db.combatTracker
-    self:RefreshSectionFrameSettings()
-
-    -- Show or hide each section's anchor frame
+    updateAnchors(self)
     for _, sec in ipairs(sections) do
-        local frameDb = db.frames[sec.name]
-        local frame   = self.frames[sec.name]
-        if frame then
-            local isMerged = self:GetHostKey(sec.name) ~= sec.name
-            local enabled = db.enabled and frameDb.enabled
-                and (not sec.managedBy or db.frames[sec.managedBy].enabled)
-            if not enabled then
-                for _, button in ipairs(sec.buttons) do button:Hide() end
-            end
-
-            if not enabled or isMerged then
-                frame:Hide()
-            else
-                frame:Show()
-            end
+        if not sectionEnabled(sec.name) then
+            for _, button in ipairs(sec.buttons) do button:Hide() end
         end
     end
-
-    if self.UpdateFoodActions then self:UpdateFoodActions() end
-    if self.UpdateFoodMacros then self:UpdateFoodMacros() end
-    if not db.enabled then return end
+    self:ApplyMasque()
+    if not addon.db.combatTracker.enabled then
+        if self.RefreshFoodWater then self:RefreshFoodWater() end
+        return
+    end
 
     -- Full data scan for all sections (handles enabled/disabled toggles, filter changes)
+    -- Centered hosts need the full group before choosing a fixed growth edge.
+    rebuildingSections = true
     for _, sec in ipairs(sections) do
         if not sec.managedBy then sec:RebuildIcons() end
     end
-
-    self:ApplyMasque()
+    rebuildingSections = false
+    relayoutHosts(self)
 end
 
 -- ── Masque skinning ───────────────────────────────────────────────────────────
-
-local masqueGroups = nil  -- nil until first enable; reset to nil on disable
 
 local function CreateMasqueGroups()
     local MSQ = LibStub and LibStub("Masque", true)
@@ -536,84 +596,41 @@ local function CreateMasqueGroups()
         foodWater   = MSQ:Group("MathWroQOL", "CT Food & Water", "MathWroQOL_CT_FoodWater"),
     }
 
-    -- Re-apply layout when the user changes skin in the Masque UI.
-    -- Masque modifies button regions *after* the callback fires, so defer with C_Timer.
-    for _, group in pairs(groups) do
-        group:RegisterCallback(function()
-            C_Timer.After(0, function()
-                addon:NotifyFeature("combatTracker")
-            end)
+    -- Provider callbacks may run before all skin changes settle.
+    local pending = false
+    local function onSkinChanged()
+        if pending or not masqueEnabled() then return end
+        pending = true
+        C_Timer.After(0, function()
+            pending = false
+            if masqueEnabled() then relayoutHosts(CT) end
         end)
     end
+    for _, group in pairs(groups) do group:RegisterCallback(onSkinChanged) end
 
     return groups
 end
 
-local function RegisterButtonWithMasque(group, button)
-    -- Hide the default normal texture so Masque's skin is the only visual layer
-    button:SetNormalTexture("")
-    -- Register with Legacy type and strictMode=true: only skin Icon and Cooldown
-    group:AddButton(button, {
-        Icon     = button.icon,
-        Cooldown = button.cooldown,
-    }, "Legacy", true)
-end
-
-local function UnregisterButtonFromMasque(group, button)
-    group:RemoveButton(button)
-    -- Restore default appearance after Masque removes the skin
-    button.icon:SetAllPoints(button)
-end
-
 function CT:ApplyMasque()
-    local db  = addon.db.combatTracker
-    local MSQ = LibStub and LibStub("Masque", true)
-    if not MSQ then return end
+    local enabled = masqueEnabled()
+    if enabled and not masqueGroups then masqueGroups = CreateMasqueGroups() end
+    if not masqueGroups then return end
 
-    if db.masque.enabled then
-        -- Lazy-create groups on first enable
-        if not masqueGroups then
-            masqueGroups = CreateMasqueGroups()
-        end
-        if not masqueGroups then return end
-
-        -- Register all current buttons with their section's group
-        for _, sec in ipairs(sections) do
-            local group = masqueGroups[sec.name]
-            if group then
-                for _, btn in ipairs(sec.buttons) do
-                    local hostDb = db.frames[self:GetHostKey(sec.name)]
-                    btn:SetSize(hostDb.iconWidth, hostDb.iconHeight)
-                    group:ReSkin(btn)
+    for _, sec in ipairs(sections) do
+        local group = masqueGroups[sec.name]
+        if group then
+            for _, button in ipairs(sec.buttons) do
+                if enabled then
+                    registerButtonWithMasque(button, sec.name)
+                elseif button._masqueRegistered then
+                    group:RemoveButton(button)
+                    button._masqueRegistered = nil
+                    button.icon:ClearAllPoints()
+                    button.icon:SetAllPoints(button)
                 end
-            end
-        end
-    else
-        -- Disable: deregister all buttons and clear groups
-        if masqueGroups then
-            for _, sec in ipairs(sections) do
-                local group = masqueGroups[sec.name]
-                if group then
-                    for _, btn in ipairs(sec.buttons) do
-                        UnregisterButtonFromMasque(group, btn)
-                    end
-                end
-            end
-            masqueGroups = nil
-        end
-
-        -- Restore icon fill (Masque may have changed icon anchors)
-        for _, sec in ipairs(sections) do
-            for _, btn in ipairs(sec.buttons) do
-                btn.icon:ClearAllPoints()
-                btn.icon:SetAllPoints(btn)
             end
         end
     end
 end
-
--- Exposed for section files to register newly-created buttons at RebuildIcons time
-CT._masqueGroups         = function() return masqueGroups end
-CT._registerButtonMasque = RegisterButtonWithMasque
 
 addon:RegisterFeature(CT)
