@@ -45,6 +45,10 @@ local function use(name)
 end
 CT:UpdateFoodMacros()
 assert(#macros == 0 and writes == 0, "normal bag scans must not create unrequested macros")
+db.frames.consumables.showFood, db.frames.consumables.showWater = false, false
+assert(not CT:CreateFoodWaterMacros() and #macros == 0,
+    "do not allocate two unusable macros with both selections turned off")
+db.frames.consumables.showFood, db.frames.consumables.showWater = true, true
 characterMacros[1] = { name = "MQOL Food", body = "/say character-owned" }
 local ok, message = CT:CreateFoodWaterMacros()
 assert(ok, message)

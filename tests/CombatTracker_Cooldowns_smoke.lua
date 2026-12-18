@@ -17,9 +17,14 @@ C_Spell = {
     end,
 }
 
+local combat, stoneTimer = false, true
+local secret = {}
+function issecretvalue(value) return value == secret end
+function InCombatLockdown() return combat end
 C_Item = {
-    GetItemCooldown = function()
-        error("bag item cooldowns must not drive equipped trinket frames")
+    GetItemCooldown = function(id)
+        assert(id == 5512, "only the ordinary Retail stone has a deferred timer")
+        return secret, secret, stoneTimer
     end,
 }
 
@@ -36,7 +41,7 @@ local addon = {
             enabled = true,
             frames = {
                 racials = { desaturateOnCD = true },
-                consumables = { desaturateOnCD = true },
+                consumables = { enabled = true, showHealthstone = true, desaturateOnCD = true },
                 trinkets = { enabled = true, desaturateOnCD = true },
             },
         },
@@ -58,6 +63,9 @@ local function newButton(sectionName, spellID, fields)
     button._sectionName = sectionName
     button._spellID = spellID
     button.icon = {
+        SetVertexColor = function(_, r, g, b)
+            button.brightness = (r + g + b) / 3
+        end,
         SetDesaturated = function(_, value)
             button.desaturated = value
         end,
@@ -184,7 +192,7 @@ assert(trinketButton.cleared and not trinketButton.desaturated,
     "ready trinkets must clear stale countdowns and desaturation")
 
 -- Exercise the real event/deferred-refresh path while combat is active.
-function InCombatLockdown() return true end
+combat = true
 local pendingTimers = {}
 C_Timer = {
     After = function(_, callback)
@@ -194,6 +202,7 @@ C_Timer = {
 function CreateFrame()
     return {
         RegisterEvent = function() end,
+        RegisterUnitEvent = function() end,
         SetScript = function(self, _, callback) self.onEvent = callback end,
     }
 end
@@ -210,6 +219,50 @@ for _, event in ipairs({ "BAG_UPDATE_COOLDOWN", "SPELL_UPDATE_COOLDOWN" }) do
         and trinketButton.desaturated,
         event .. " must start the full inventory cooldown during combat")
 end
+
+local consumables = addon.combatTracker.sections.consumables
+consumables:Initialize()
+local function fire(event, ...)
+    consumables.eventFrame:onEvent(event, ...)
+    local callbacks = pendingTimers
+    pendingTimers = {}
+    for _, callback in ipairs(callbacks) do callback() end
+end
+setCooldownState(6262, nil, false, false)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", secret)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 452930)
+fire("BAG_UPDATE_COOLDOWN")
+assert(not healthstoneButton.desaturated, "other casts must not consume the regular stone")
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 6262)
+assert(healthstoneButton.brightness < 1 and healthstoneButton.desaturated,
+    "a used stone must look unavailable before the post-combat timer starts")
+fire("SPELL_UPDATE_COOLDOWN")
+assert(healthstoneButton.brightness < 1 and healthstoneButton.cleared,
+    "a zero spell duration must not clear the combat lockout or invent a timer")
+healthstoneButton._itemID = 224464
+fire("BAG_UPDATE_COOLDOWN")
+assert(healthstoneButton.brightness == 1, "pooled icons must not carry a stone lockout to another item")
+healthstoneButton._itemID = 5512
+fire("BAG_UPDATE_COOLDOWN")
+assert(healthstoneButton.brightness < 1, "a bag refresh must retain the lockout")
+combat = false
+local afterCombat = restrictedDuration()
+setCooldownState(6262, afterCombat, true, false)
+fire("PLAYER_REGEN_ENABLED")
+assert(healthstoneButton.brightness == 1 and healthstoneButton.appliedDurationObject == afterCombat,
+    "combat exit must replace the lockout with the real countdown without requiring food actions")
+combat, stoneTimer = true, false
+addon.db.combatTracker.frames.consumables.desaturateOnCD = false
+setCooldownState(6262, nil, false, false)
+fire("BAG_UPDATE_COOLDOWN")
+assert(healthstoneButton.brightness < 1 and not healthstoneButton.desaturated,
+    "a deferred timer without a witnessed cast must dim even when desaturation is off")
+combat, stoneTimer = false, true
+fire("PLAYER_REGEN_ENABLED")
+assert(healthstoneButton.brightness == 1 and not healthstoneButton.desaturated)
+addon.isForever, combat, stoneTimer = true, true, false
+fire("BAG_UPDATE_COOLDOWN")
+assert(healthstoneButton.brightness == 1, "Forever uses its normal shared stone cooldown")
 
 local gcdDuration = restrictedDuration()
 setCooldownState(2001, gcdDuration, true, true)

@@ -8,7 +8,13 @@ for _, interface in ipairs({ 120100, 16001 }) do
     frame.customItems[900001] = true
     frame.itemOrder = { 900001, healingID, combatID }
     local saved = H.snapshot(addon.db)
-    local page = addon.SettingsUI.BuildCombatTracker({})
+    local main = addon.SettingsUI.BuildCombatTracker({})
+    H.open(main)
+    H.click("Open Consumables")
+    local page = { category = H.setting("combatTracker_frames_consumables_selectedItem").category }
+    page.layout = page.category.layout
+    assert(H.openedCategoryID == page.category:GetID() and page.category.parent == main.category,
+        "the main tracker page must lead directly to its item editor")
     H.open(page)
     H.options("combatTracker_frames_consumables_selectedItem")
     assert(H.snapshot(addon.db) == saved and #H.notified == 0 and #H.itemRequests == 0,
@@ -16,6 +22,15 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set("combatTracker_frames_consumables_hideIfMissing", false)
     assert(frame.hideIfMissing, "disabled tracker controls must preserve their saved values")
     H.set("combatTracker_enabled", true)
+    H.set("combatTracker_frames_consumables_strongestOnly", true)
+    assert(frame.strongestOnly and section.rebuilds == 1 and not tracker.sections.racials.rebuilds,
+        "changing ranks must rebuild consumables without touching racials")
+    H.set("combatTracker_frames_consumables_strongestOnly", false)
+    H.click("Add")
+    H.input(tostring(section.CONSUMABLE_IDS.healthstone[1]))
+    assert(H.popup and not frame.customItems[section.CONSUMABLE_IDS.healthstone[1]],
+        "catalog items cannot become unremovable custom entries")
+    H.cancelInput()
     H.set("combatTracker_frames_consumables_selectedItem", healingID)
     H.click("Move Up")
     assert(frame.itemOrder[1] == healingID and frame.itemOrder[2] == 900001 and frame.itemOrder[3] == combatID)
@@ -43,18 +58,26 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set("combatTracker_frames_consumables_showCombatPotions", true)
     H.click("Reset Order")
     assert(H.snapshot(frame.itemOrder) == H.snapshot(section.BuildDefaultOrder(frame)), "reset must restore the real client-specific catalog order")
-    H.set("combatTracker_frames_consumables_foodWaterPreference", "quantity")
-    assert(frame.foodWaterPreference == "quantity" and H.notified[#H.notified] == "combatTracker")
-
-    H.set("combatTracker_frames_consumables_layout", "grid")
-    H.set("combatTracker_frames_consumables_gridCols", 3)
-    assert(H.setting("combatTracker_frames_consumables_gridCols").row.shown)
+    local preference = "combatTracker_frames_consumables_foodWaterPreference"
+    local food = "combatTracker_frames_consumables_showFood"
+    local water = "combatTracker_frames_consumables_showWater"
+    assert(not H.setting(preference).row.shown and not H.button("Create Food & Water Macros").shown)
+    H.set(preference, "quantity")
+    assert(frame.foodWaterPreference == "itemLevel", "hidden preferences must reject writes")
+    H.set(food, true)
+    H.set(preference, "quantity")
+    H.set(food, false)
+    assert(not H.setting(preference).row.shown)
+    H.set(water, true)
+    assert(H.setting(preference).row.shown and frame.foodWaterPreference == "quantity",
+        "water alone must restore the saved selection controls")
+    H.open(main)
+    local scans = section.rebuilds
+    frame.layout, frame.gridCols = "grid", 3
     H.set("combatTracker_frames_consumables_mergeInto", "trinkets")
-    assert(not H.setting("combatTracker_frames_consumables_layout").row.shown)
-    H.set("combatTracker_frames_consumables_gridCols", 4)
-    assert(frame.gridCols == 3, "merged sections must keep their standalone layout preferences")
     H.set("combatTracker_frames_consumables_mergeInto", "none")
-    assert(frame.mergeInto == nil and H.setting("combatTracker_frames_consumables_gridCols").row.shown)
+    assert(frame.mergeInto == nil and frame.layout == "grid" and frame.gridCols == 3,
+        "unmerging must preserve the layout chosen in Edit Mode")
 
     local function offers(source, target)
         for _, option in ipairs(H.options("combatTracker_frames_" .. source .. "_mergeInto")) do
@@ -86,8 +109,8 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set("combatTracker_frames_trinkets_enabled", false)
     local unavailable = H.get(racialMerge)
     assert(unavailable ~= "none" and offers("racials", unavailable) and not offers("racials", "trinkets")
-        and H.setting("combatTracker_frames_racials_layout").row.shown,
-        "a disabled target must be unavailable and show the source's standalone controls")
+        and tracker:GetHostKey("racials") == "racials",
+        "a disabled target must be unavailable and leave the source standalone")
     H.set(racialMerge, "foodWater")
     assert(frames.racials.mergeInto == "trinkets",
         "a direct setting write cannot merge an ordinary section into independent food/water")
@@ -114,6 +137,9 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set("combatTracker_racials_hiddenSpells_Stoneform", true)
     assert(not addon.db.combatTracker.racials.hiddenSpells.Stoneform and addon.db.combatTracker.racials.hiddenSpells.Fireblood)
 
+    assert(section.rebuilds == scans and tracker.sections.trinkets.rebuilds and tracker.sections.racials.rebuilds,
+        "changing exclusions and racial visibility must not scan bags")
+    H.open(page)
     local macros = 0
     function tracker:CreateFoodWaterMacros()
         assert(self == tracker)
@@ -125,14 +151,14 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.flush()
     H.set("combatTracker_frames_consumables_clickableFoodWater", true)
     H.set("combatTracker_frames_foodWater_enabled", true)
-    H.button("Create Smart Macro").data.buttonClick()
+    H.button("Create Food & Water Macros").data.buttonClick()
     assert(not frame.clickableFoodWater and not addon.db.combatTracker.frames.foodWater.enabled and macros == 0,
         "secure food/water actions must reject combat writes and direct clicks")
     H.inCombat = false
     H.fire("PLAYER_REGEN_ENABLED")
     H.set("combatTracker_frames_consumables_clickableFoodWater", true)
     H.set("combatTracker_frames_foodWater_enabled", true)
-    H.click("Create Smart Macro")
+    H.click("Create Food & Water Macros")
     assert(frame.clickableFoodWater and addon.db.combatTracker.frames.foodWater.enabled and macros == 1)
     local status
     for _, row in ipairs(page.layout.rows) do if row.displayedText == "Created food and water macros." then status = true end end

@@ -19,7 +19,7 @@ function methods:SetWidth(width) self.width = width end
 function methods:SetHeight(height) self.height = height end
 function methods:SetPoint(point, relativeTo, relativePoint, x, y)
     if type(relativeTo) == "number" then
-        x, y, relativeTo, relativePoint = relativeTo, relativePoint, nil, nil
+        x, y, relativeTo, relativePoint = relativeTo, relativePoint, UIParent, point
     end
     self.point, self.relativeTo, self.relativePoint, self.x, self.y = point, relativeTo, relativePoint, x or 0, y or 0
 end
@@ -264,7 +264,13 @@ local function makeSection(name)
                 self.buttons[#self.buttons + 1] = button
             end
         end
-        for _, button in ipairs(self.buttons) do button:SetShown(enabled) end
+        for _, button in ipairs(self.buttons) do
+            button:SetShown(enabled)
+            if button.countText then
+                button._stackCount = self.stackCount
+                button.countText:SetShown(enabled and self.stackCount ~= nil and db.frames[name].stackCountEnabled ~= false)
+            end
+        end
         tracker:ApplySectionFont(self.name)
         tracker:ApplyCooldownFont(self.name)
         tracker:LayoutSection(tracker:GetHostKey(self.name))
@@ -279,6 +285,7 @@ local trinkets = makeSection("trinkets")
 local consumables = makeSection("consumables")
 local foodWater = makeSection("foodWater")
 foodWater.managedBy = "consumables"
+consumables.stackCount, foodWater.stackCount = 8, 1
 foodWater.displayName = "Food & Water"
 local rebuildFood = foodWater.RebuildIcons
 local rebuildConsumables = consumables.RebuildIcons
@@ -314,116 +321,178 @@ local function clickAnchor(frame)
     local dialog = assert(editMode.internal.dialog, "bundled LibEditMode must create its floating dialog")
     assert(dialog:IsShown() and dialog.selection == selection, "clicking CT selection must open its floating dialog")
     assert(#dialog.Settings.widgets > 0, "clicking CT selection must produce visible native setting rows")
-    for _, widget in ipairs(dialog.Settings.widgets) do
-        assert(widget:IsShown(), "native setting rows must remain visible in the floating dialog")
-    end
-    return editMode.frameSettings[frame]
 end
 
-local function setting(settings, kind, value)
-    for _, candidate in ipairs(settings or {}) do
-        if candidate.kind == kind and candidate.get("Modern") == value then return candidate end
-    end
-    error("missing native setting for saved value " .. tostring(value))
-end
-local function settingNamed(settings, name)
-    for _, candidate in ipairs(settings or {}) do
-        if candidate.name == name then return candidate end
-    end
-    error("missing native setting " .. name)
-end
-
-
-local function widgetFor(settingObject)
+local function visibleWidget(name)
     for _, widget in ipairs(editMode.internal.dialog.Settings.widgets) do
-        if widget.setting == settingObject then return widget end
+        if widget:IsShown() and widget.setting.name == name then return widget end
     end
-    error("native setting did not create its widget")
 end
 
-local function choose(widget, value)
-    local selected
-    widget.Dropdown.menuGenerator(widget.Dropdown, {
-        CreateRadio = function(_, _, _, select, data)
-            if data.value == value then selected = { select = select, data = data } end
+local function widget(name)
+    return assert(visibleWidget(name), "missing visible native setting: " .. name)
+end
+
+local function menu(name)
+    local dropdown = widget(name).Dropdown
+    local choices, labels, selected = {}, {}
+    dropdown.menuGenerator(dropdown, {
+        CreateRadio = function(_, label, checked, select, data)
+            labels[#labels + 1] = label
+            choices[label] = function() select(data) end
+            if checked(data) then selected = label end
         end,
     })
-    assert(selected, "native dropdown did not offer the requested value")
-    selected.select(selected.data)
+    return choices, table.concat(labels, ", "), selected
 end
 
-local racialSettings = clickAnchor(tracker.frames.racials)
-local textSection = setting(racialSettings, editMode.SettingType.Dropdown, "racials")
-choose(widgetFor(textSection), "trinkets")
-local trinketStackSize = setting(racialSettings, editMode.SettingType.Slider, 15)
-local trinketStackEnabled = settingNamed(racialSettings, "Show stack count")
-local trinketCooldownSize = setting(racialSettings, editMode.SettingType.Slider, 17)
-local trinketCooldownEnabled = settingNamed(racialSettings, "Show cooldown count")
-local trinketStackFont = setting(racialSettings, editMode.SettingType.Dropdown, "Fonts\\skurri.TTF")
-local trinketCooldownFont = setting(racialSettings, editMode.SettingType.Dropdown, "Fonts\\ARIALN.TTF")
-widgetFor(trinketStackSize):OnSliderValueChanged(22)
-widgetFor(trinketStackEnabled):OnCheckButtonClick()
-widgetFor(trinketCooldownSize):OnSliderValueChanged(23)
-widgetFor(trinketCooldownEnabled):OnCheckButtonClick()
-choose(widgetFor(trinketStackFont), "Fonts\\MORPHEUS.TTF")
-choose(widgetFor(trinketCooldownFont), "Fonts\\skurri.TTF")
-assert(addon.db.combatTracker.frames.trinkets.stackCountFontSize == 22
-    and addon.db.combatTracker.frames.trinkets.stackCountEnabled
-    and addon.db.combatTracker.frames.trinkets.cdCountFontSize == 23
-    and addon.db.combatTracker.frames.trinkets.cdCountEnabled,
-    "merged-section controls must preserve and update their own saved preferences")
-assert(trinkets.buttons[1].countText.fontPath == "Fonts\\MORPHEUS.TTF"
-    and trinkets.buttons[1].countText.fontSize == 22
+local function choose(name, label)
+    local choices = menu(name)
+    assert(choices[label], "missing " .. name .. " option: " .. label)()
+end
+
+local function checkGrowth(expected, selected)
+    local _, labels, checked = menu("Growth direction")
+    assert(labels == expected and checked == selected, "unexpected directions: " .. labels .. "; selected " .. tostring(checked))
+end
+
+local db = addon.db.combatTracker
+local saved = db.frames
+local dialog = editMode.internal.dialog
+clickAnchor(tracker.frames.racials)
+assert(dialog.Title.text == "MathWroQOL - Racials" and not visibleWidget("Show stack count")
+    and not racials.buttons[1].countText and not trinkets.buttons[1].countText,
+    "non-stacking sections must not expose or allocate stack labels")
+choose("Text section", "Trinkets")
+assert(not visibleWidget("Show stack count") and not visibleWidget("Stack count font") and not visibleWidget("Stack count size"),
+    "trinkets must not offer stack settings inside a merged display")
+assert(not widget("Cooldown font").Dropdown.enabled and not widget("Cooldown size").Slider.enabled,
+    "hidden cooldown text must disable both font controls on selection")
+widget("Cooldown size"):OnSliderValueChanged(24)
+widget("Cooldown font").setting.set("Modern", "Fonts\\skurri.TTF")
+assert(saved.trinkets.cdCountFontSize == 17 and saved.trinkets.cdCountFont == "Fonts\\ARIALN.TTF",
+    "disabled text controls must reject writes")
+widget("Show cooldown text"):OnCheckButtonClick()
+assert(widget("Cooldown font").Dropdown.enabled and widget("Cooldown size").Slider.enabled,
+    "showing cooldown text must immediately enable both controls")
+widget("Cooldown size"):OnSliderValueChanged(23)
+choose("Cooldown font", "Skurri")
+assert(saved.trinkets.cdCountFontSize == 23 and saved.trinkets.cdCountEnabled
     and trinkets.buttons[1].cooldown.cooldownText.fontPath == "Fonts\\skurri.TTF"
     and trinkets.buttons[1].cooldown.cooldownText.fontSize == 23
     and not trinkets.buttons[1].cooldown.hideCountdownNumbers,
-    "merged-section text appearance must update its existing icon without a rescan")
-local racialStackSize = addon.db.combatTracker.frames.racials.stackCountFontSize
-local racialStackFont = addon.db.combatTracker.frames.racials.stackCountFont
-local racialCooldownSize = addon.db.combatTracker.frames.racials.cdCountFontSize
-local racialCooldownFont = addon.db.combatTracker.frames.racials.cdCountFont
+    "merged cooldown preferences must update the contributor's existing icon")
 clickAnchor(tracker.frames.racials)
-assert(setting(racialSettings, editMode.SettingType.Dropdown, "trinkets"),
-    "reselecting a merged host must retain its selected text section")
-editMode.internal.dialog.Settings.ResetButton.onClick()
-local resetTrinkets = addon.db.combatTracker.frames.trinkets
-local resetRacials = addon.db.combatTracker.frames.racials
-assert(resetTrinkets.stackCountEnabled and resetTrinkets.stackCountFontSize == 12
-    and resetTrinkets.stackCountFont == "Fonts\\FRIZQT__.TTF"
-    and resetTrinkets.cdCountEnabled and resetTrinkets.cdCountFontSize == 14
-    and resetTrinkets.cdCountFont == "Fonts\\FRIZQT__.TTF",
-    "resetting a merged host must reset its selected contributor's text settings")
-assert(resetRacials.stackCountFontSize == racialStackSize and resetRacials.stackCountFont == racialStackFont
-    and resetRacials.cdCountFontSize == racialCooldownSize and resetRacials.cdCountFont == racialCooldownFont,
-    "resetting a merged host must not reset an unselected section's text preferences")
-assert(resetRacials.iconWidth == 36 and resetRacials.iconHeight == 36,
-    "resetting a merged host must still reset its own icon dimensions")
+assert(widget("Text section").setting.get() == "trinkets", "reopening a host must retain its selected text section")
+dialog.Settings.ResetButton.onClick()
+assert(saved.trinkets.cdCountEnabled and saved.trinkets.cdCountFontSize == 14
+    and saved.trinkets.cdCountFont == "Fonts\\FRIZQT__.TTF" and not saved.trinkets.stackCountEnabled
+    and saved.trinkets.stackCountFontSize == 15 and saved.trinkets.stackCountFont == "Fonts\\skurri.TTF",
+    "reset must target selected trinket cooldowns without rewriting obsolete stack preferences")
 
+-- Add a count-bearing contributor while the host dialog is open.
+local scans = consumableScans
+saved.consumables.mergeInto = "racials"
+tracker:ApplyMergeLayout()
+choose("Text section", "Consumables")
+assert(widget("Stack count size").Slider.value == 19 and widget("Cooldown size").Slider.value == 21,
+    "switching contributors must refresh the visible values")
+widget("Show stack count"):OnCheckButtonClick()
+assert(not consumables.buttons[1].countText:IsShown() and not widget("Stack count size").Slider.enabled
+    and not widget("Stack count font").Dropdown.enabled, "hiding stack text must gate both font controls")
+widget("Stack count size"):OnSliderValueChanged(22)
+widget("Stack count font").setting.set("Modern", "Fonts\\skurri.TTF")
+assert(saved.consumables.stackCountFontSize == 19 and saved.consumables.stackCountFont == "Fonts\\FRIZQT__.TTF",
+    "hidden stack font controls must reject edits")
+widget("Show stack count"):OnCheckButtonClick()
+assert(consumables.buttons[1].countText:IsShown() and consumables.buttons[1].countText.text == "8",
+    "showing stacks must restore cached counts")
+widget("Stack count size"):OnSliderValueChanged(22)
+choose("Stack count font", "Morpheus")
+assert(consumables.buttons[1].countText.fontPath == "Fonts\\MORPHEUS.TTF"
+    and consumables.buttons[1].countText.fontSize == 22,
+    "stack appearance must update the selected contributor's live icon")
+choose("Text section", "Racials")
+assert(not visibleWidget("Show stack count") and not visibleWidget("Stack count size")
+    and not visibleWidget("Stack count font") and widget("Cooldown size").Slider.value == 13,
+    "switching back to the host must remove the previous contributor's stack controls")
+choose("Text section", "Consumables")
 
-local consumableSettings = clickAnchor(tracker.frames.consumables)
-local width = setting(consumableSettings, editMode.SettingType.Slider, 51)
-local height = setting(consumableSettings, editMode.SettingType.Slider, 52)
-widgetFor(width):OnSliderValueChanged(64)
-widgetFor(height):OnSliderValueChanged(29)
-assert(addon.db.combatTracker.frames.consumables.iconWidth == 64
-    and addon.db.combatTracker.frames.consumables.iconHeight == 29
+checkGrowth("Left, Center, Right", "Right")
+assert(not visibleWidget("Icons per row"), "horizontal layout must hide columns")
+choose("Growth direction", "Left")
+assert(trinkets.buttons[1].x < 0 and trinkets.buttons[1].y == 0, "left growth must reverse icon order")
+choose("Layout", "Vertical")
+checkGrowth("Up, Center, Down", "Down")
+assert(not visibleWidget("Icons per row") and trinkets.buttons[1].x == 0 and trinkets.buttons[1].y < 0,
+    "vertical layout must use the previous direction's effective top-to-bottom order")
+choose("Growth direction", "Up")
+assert(trinkets.buttons[1].y > 0, "upward growth must immediately reverse the vertical order")
+choose("Layout", "Grid")
+checkGrowth("Right, Left, Up, Down, Center", "Up")
+local _, columns = menu("Icons per row")
+assert(columns == "2, 3, 4, 5" and consumables.buttons[1].x == 0 and consumables.buttons[1].y > 0,
+    "grid must wrap the third icon into a second row")
+choose("Icons per row", "3")
+widget("Icon width"):OnSliderValueChanged(46)
+assert(saved.racials.gridCols == 3 and saved.racials.layout == "grid" and saved.racials.growDirection == "growUp"
+    and consumables.buttons[1].x == 96 and consumables.buttons[1].y == 0 and consumables.buttons[1].width == 46
+    and saved.consumables.iconWidth == 51 and saved.consumables.layout == "horizontal" and saved.consumables.gridCols == 2,
+    "merged geometry edits must move all icons immediately and belong only to the host")
+choose("Growth direction", "Center")
+local host = tracker.frames.racials
+host:SetPoint("CENTER", UIParent, "CENTER", -80, 31)
+editMode.frameCallbacks[host](host, "Modern", "CENTER", -80, 31)
+widget("Show stack count"):OnCheckButtonClick()
+dialog.Settings.ResetButton.onClick()
+assert(saved.racials.iconWidth == 36 and saved.racials.iconHeight == 36 and saved.racials.layout == "horizontal"
+    and saved.racials.gridCols == 2 and saved.racials.growDirection == "growRight"
+    and not visibleWidget("Icons per row") and host:GetCenter() ~= 960 - 220,
+    "Reset Settings must restore host geometry without resetting position")
+assert(widget("Text section").setting.get() == "consumables" and saved.consumables.stackCountEnabled
+    and saved.consumables.stackCountFontSize == 12 and saved.consumables.stackCountFont == "Fonts\\FRIZQT__.TTF"
+    and saved.consumables.cdCountFontSize == 14 and saved.racials.cdCountFontSize == 13
+    and saved.racials.cdCountFont == "Fonts\\MORPHEUS.TTF",
+    "Reset Settings must reset only the selected contributor's text, even when initially hidden")
+assert(consumableScans == scans, "editing and resetting a merged display must not rescan inventory")
+saved.consumables.mergeInto = nil
+tracker:ApplyMergeLayout()
+assert(widget("Text section").setting.get() == "racials" and not visibleWidget("Show stack count"),
+    "unmerging the selected contributor must restore host controls in the open dialog")
+
+saved.consumables.growDirection = "centerV"
+clickAnchor(tracker.frames.consumables)
+checkGrowth("Left, Center, Right", "Center")
+assert(saved.consumables.growDirection == "centerV", "opening the dialog must not rewrite a legacy selection")
+choose("Layout", "Grid")
+checkGrowth("Right, Left, Up, Down, Center", "Center")
+choose("Growth direction", "Down")
+choose("Layout", "Horizontal")
+checkGrowth("Left, Center, Right", "Right")
+widget("Icon width"):OnSliderValueChanged(64)
+widget("Icon height"):OnSliderValueChanged(29)
+assert(saved.consumables.iconWidth == 64 and saved.consumables.iconHeight == 29
     and consumables.buttons[1].width == 64 and consumables.buttons[1].height == 29,
     "native icon controls must immediately resize live icons")
 
-local foodSettings = clickAnchor(tracker.frames.foodWater)
-local foodWidth = settingNamed(foodSettings, "Icon width")
-widgetFor(foodWidth):OnSliderValueChanged(47)
-local foodStack = settingNamed(foodSettings, "Stack count font size")
-widgetFor(foodStack):OnSliderValueChanged(18)
-local foodFont = settingNamed(foodSettings, "Stack count font")
-choose(widgetFor(foodFont), "Fonts\\MORPHEUS.TTF")
-local foodCooldown = settingNamed(foodSettings, "Cooldown count font size")
-widgetFor(foodCooldown):OnSliderValueChanged(20)
+clickAnchor(tracker.frames.foodWater)
+assert(dialog.Title.text == "MathWroQOL - Food & Water", "managed displays must use their own selection label")
+local foodWidth = widget("Icon width").setting
+widget("Icon width"):OnSliderValueChanged(47)
+widget("Stack count size"):OnSliderValueChanged(18)
+choose("Stack count font", "Morpheus")
+widget("Cooldown size"):OnSliderValueChanged(20)
+widget("Show stack count"):OnCheckButtonClick()
+widget("Show stack count"):OnCheckButtonClick()
+choose("Layout", "Vertical")
+choose("Growth direction", "Center")
 assert(foodWater.buttons[1].width == 47 and foodWater.buttons[1].countText.fontSize == 18
     and foodWater.buttons[1].countText.fontPath == "Fonts\\MORPHEUS.TTF"
+    and foodWater.buttons[1].countText:IsShown() and foodWater.buttons[1].countText.text == "1"
     and foodWater.buttons[1].cooldown.cooldownText.fontSize == 20
-    and consumables.buttons[1].width == 64,
-    "food/water native appearance must belong to its independent frame")
+    and saved.foodWater.layout == "vertical" and saved.consumables.layout == "horizontal"
+    and consumables.buttons[1].width == 64 and consumableScans == scans,
+    "food/water appearance and single counts must update independently without rescanning")
 local foodFrame = tracker.frames.foodWater
 foodFrame:ClearAllPoints()
 foodFrame:SetPoint("CENTER", UIParent, "CENTER", 310, 110)
@@ -433,9 +502,17 @@ assert(addon.db.combatTracker.frames.foodWater.x ~= 220
     "food/water movement must save independently")
 inCombat = true
 foodWidth.set("Modern", 25)
+widget("Layout").setting.set("Modern", "horizontal")
+widget("Growth direction").setting.set("Modern", "growUp")
+dialog.Buttons.ResetPositionButton.onClick()
 inCombat = false
-assert(addon.db.combatTracker.frames.foodWater.iconWidth == 47,
-    "food/water appearance must remain combat gated")
+assert(saved.foodWater.iconWidth == 47 and saved.foodWater.layout == "vertical"
+    and saved.foodWater.point == "CENTER" and saved.foodWater.x == 310,
+    "food/water geometry and position must remain combat gated")
+dialog.Buttons.ResetPositionButton.onClick()
+local foodX, foodY = foodFrame:GetCenter()
+assert(foodX == 1180 and foodY == 680 and saved.foodWater.iconWidth == 47 and saved.foodWater.layout == "vertical",
+    "Reset Position must restore the food/water anchor without changing appearance")
 addon.db.combatTracker.frames.foodWater.enabled = false
 foodWidth.set("Modern", 25)
 tracker:Apply()
@@ -457,9 +534,7 @@ assert(not foodFrame:IsShown() and not foodWater.buttons[1]:IsShown(),
     "parent disable must hide the independent anchor and UIParent-owned food/water icons")
 addon.db.combatTracker.frames.consumables.enabled = true
 tracker:Apply()
-consumableSettings = clickAnchor(tracker.frames.consumables)
-width = settingNamed(consumableSettings, "Icon width")
-height = settingNamed(consumableSettings, "Icon height")
+clickAnchor(tracker.frames.consumables)
 
 -- Empty anchors retain their configured footprint, so users can select and size them.
 for _, button in ipairs(consumables.buttons) do button:Hide() end
@@ -469,17 +544,17 @@ assert(tracker.frames.consumables.width == 64 and tracker.frames.consumables.hei
 
 local savedWidth = addon.db.combatTracker.frames.consumables.iconWidth
 inCombat = true
-widgetFor(width):OnSliderValueChanged(20)
+widget("Icon width"):OnSliderValueChanged(20)
 assert(addon.db.combatTracker.frames.consumables.iconWidth == savedWidth,
     "combat must not mutate native Combat Tracker settings")
 inCombat = false
 addon.db.combatTracker.frames.consumables.enabled = false
-widgetFor(width):OnSliderValueChanged(20)
+widget("Icon width"):OnSliderValueChanged(20)
 assert(addon.db.combatTracker.frames.consumables.iconWidth == savedWidth,
     "disabled sections must not mutate native Combat Tracker settings")
 addon.db.combatTracker.frames.consumables.enabled = true
 addon.db.combatTracker.enabled = false
-widgetFor(width):OnSliderValueChanged(20)
+widget("Icon width"):OnSliderValueChanged(20)
 assert(addon.db.combatTracker.frames.consumables.iconWidth == savedWidth,
     "disabled Combat Tracker must not mutate native Combat Tracker settings")
 tracker:Apply()
@@ -496,17 +571,13 @@ assert(not editMode.internal.dialog:IsShown(), "combat must not reopen a cleaned
 inCombat = false
 
 -- Exercise the settings actions against these live anchors rather than just saved coordinates.
-local reset, geometry
+local reset
 addon.SettingsUI = setmetatable({
     Page = function() return {} end,
     Button = function(_, _, label, action) if label == "Reset Positions" then reset = action end end,
-    Dropdown = function(_, id, _, _, _, set)
-        if id == "combatTracker_frames_consumables_layout" then geometry = set end
-    end,
 }, { __index = function() return function() end end })
 assert(loadfile("Config/CombatTracker.lua"))("MathWroQOL", addon)
 addon.SettingsUI.BuildCombatTracker({})
-local db = addon.db.combatTracker
 local positions = {
     racials = { -220, 200 }, trinkets = { 0, 200 },
     consumables = { 220, 200 }, foodWater = { 220, 140 },
@@ -528,7 +599,7 @@ for key, frame in pairs(tracker.frames) do
     local saved = db.frames[key]
     saved.point, saved.x, saved.y = "CENTER", 363, -201
 end
-local scans = consumableScans
+scans = consumableScans
 reset()
 expect(consumableScans == scans, "Reset Positions must not rescan inventory")
 for key, position in pairs(positions) do
@@ -547,7 +618,11 @@ db.frames.consumables.iconWidth = 37
 consumables.poolSize = 2
 tracker:Apply()
 scans = consumableScans
-geometry("vertical")
+EditModeManagerFrame.scripts.OnShow(EditModeManagerFrame)
+clickAnchor(tracker.frames.consumables)
+choose("Layout", "Vertical")
+checkGrowth("Up, Center, Down", "Center")
+EditModeManagerFrame.scripts.OnHide(EditModeManagerFrame)
 expect(consumableScans == scans and consumables.buttons[2].relativePoint == "TOPLEFT"
         and consumables.buttons[2].x == 0 and consumables.buttons[2].y < 0,
     "changing layout must move live icons without a bag scan")

@@ -60,6 +60,10 @@ end
 
 function CT:CreateFoodWaterMacros()
     if InCombatLockdown() then return false, "Leave combat before creating food and water macros." end
+    local frame = settings()
+    if not addon.db.combatTracker.enabled or not frame.enabled or not (frame.showFood or frame.showWater) then
+        return false, "Enable food or water tracking first."
+    end
     local found, message = findMacros()
     if not found then return false, message end
     local missing = (found.food and 0 or 1) + (found.water and 0 or 1)
@@ -73,7 +77,7 @@ function CT:CreateFoodWaterMacros()
         if not found then return false, message end
         if not found[kind] then
             if not CreateMacro(names[kind], QUESTION_MARK, macroBody(kind), nil) then
-                return false, "Could not create " .. names[kind] .. ". Try Create Smart Macro again."
+                return false, "Could not create " .. names[kind] .. ". Try Create Food & Water Macros again."
             end
         end
     end

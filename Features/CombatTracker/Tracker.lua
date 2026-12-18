@@ -1,7 +1,7 @@
 local _, addon = ...
 
 -- Section registry — populated by the section modules at load time
-local sections    = {}   -- ordered list: { racials, trinkets, consumables }
+local sections    = {}   -- registration order
 local sectionMap  = {}   -- keyed by name
 local masqueGroups
 local rebuildingSections = false
@@ -19,7 +19,6 @@ local CT = {
 }
 -- Expose as addon.combatTracker so section files and Config.lua can reference it
 addon.combatTracker = CT
-CT.sections = sectionMap
 
 -- ── Section registry ──────────────────────────────────────────────────────────
 
@@ -43,6 +42,10 @@ end
 
 -- ── Shared button factory ─────────────────────────────────────────────────────
 
+local function tracksStacks(key)
+    return key == "consumables" or key == "foodWater"
+end
+
 -- Creates a single icon button parented to UIParent.
 -- Sections call this to grow their pool as needed.
 function CT.CreateButton(sectionName)
@@ -63,14 +66,15 @@ function CT.CreateButton(sectionName)
     cd:SetHideCountdownNumbers(false)
     btn.cooldown = cd
 
-    -- Stack count label (bottom-right; used by sections that track item quantities)
-    local countText = btn:CreateFontString(nil, "OVERLAY")
-    countText:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
-    countText:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 2, 2)
-    countText:SetJustifyH("RIGHT")
-    countText:SetTextColor(1, 1, 1, 1)
-    countText:Hide()
-    btn.countText = countText
+    if tracksStacks(sectionName) then
+        local countText = btn:CreateFontString(nil, "OVERLAY")
+        countText:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+        countText:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 2, 2)
+        countText:SetJustifyH("RIGHT")
+        countText:SetTextColor(1, 1, 1, 1)
+        countText:Hide()
+        btn.countText = countText
+    end
 
     btn._sectionName = sectionName
     if sectionName and masqueGroups and masqueEnabled() then
@@ -86,16 +90,12 @@ end
 
 -- Applies the section's configured font/size to every button's stack countText.
 function CT:ApplySectionFont(sectionName)
+    if not tracksStacks(sectionName) then return end
     local frameDb  = addon.db.combatTracker.frames[sectionName]
     local font     = frameDb.stackCountFont     or "Fonts\\FRIZQT__.TTF"
     local fontSize = frameDb.stackCountFontSize or 12
-    local sec      = sectionMap[sectionName]
-    if sec then
-        for _, btn in ipairs(sec.buttons) do
-            if btn.countText then
-                btn.countText:SetFont(font, fontSize, "OUTLINE")
-            end
-        end
+    for _, btn in ipairs(sectionMap[sectionName].buttons) do
+        btn.countText:SetFont(font, fontSize, "OUTLINE")
     end
 end
 
@@ -313,6 +313,41 @@ function CT:LayoutSection(key)
     frameDb.y     = math.floor(stableY + 0.5)
 end
 
+local LAYOUT_OPTIONS = {
+    { text = "Horizontal", value = "horizontal" },
+    { text = "Vertical", value = "vertical" },
+    { text = "Grid", value = "grid" },
+}
+local COLUMN_OPTIONS = {
+    { text = "2", value = 2 },
+    { text = "3", value = 3 },
+    { text = "4", value = 4 },
+    { text = "5", value = 5 },
+}
+local LEFT = { text = "Left", value = "growLeft" }
+local RIGHT = { text = "Right", value = "growRight" }
+local UP = { text = "Up", value = "growUp" }
+local DOWN = { text = "Down", value = "growDown" }
+local CENTER = { text = "Center", value = "centerH" }
+local GROWTH_OPTIONS = {
+    horizontal = { LEFT, CENTER, RIGHT },
+    vertical = { UP, { text = "Center", value = "centerV" }, DOWN },
+    grid = { RIGHT, LEFT, UP, DOWN, CENTER },
+}
+
+-- Reflect the existing icon order without rewriting preferences on a layout switch.
+local function effectiveGrowth(host)
+    local direction = host.growDirection
+    if direction == "centerH" or direction == "centerV" then
+        return host.layout == "vertical" and "centerV" or "centerH"
+    elseif host.layout == "vertical" then
+        return direction == "growUp" and "growUp" or "growDown"
+    elseif host.layout == "horizontal" then
+        return direction == "growLeft" and "growLeft" or "growRight"
+    end
+    return direction or "growRight"
+end
+
 local FONT_OPTIONS = {
     { text = "Friz Quadrata (Default)", value = "Fonts\\FRIZQT__.TTF" },
     { text = "Arial Narrow", value = "Fonts\\ARIALN.TTF" },
@@ -321,150 +356,149 @@ local FONT_OPTIONS = {
 }
 
 local function canEditSection(key)
-    return sectionEnabled(key) and not InCombatLockdown()
+    return sectionEnabled(key) and not InCombatLockdown() and CT:GetHostKey(key) == key
+end
+
+local function sectionLabel(key)
+    return sectionMap[key].displayName or key:sub(1, 1):upper() .. key:sub(2)
 end
 
 function CT:UpdateSectionFrameSettings(frame, key, LibEditMode)
-    local db = addon.db.combatTracker
-    local textSections = { key }
-    for _, sec in ipairs(sections) do
-        if sec.name ~= key and self:GetHostKey(sec.name) == key then
-            table.insert(textSections, sec.name)
-        end
+    local frames = addon.db.combatTracker.frames
+    local host = frames[key]
+    local kind = LibEditMode.SettingType
+    local function hostDisabled() return not canEditSection(key) end
+    local function setGeometry(field, value)
+        if hostDisabled() or host[field] == value then return end
+        host[field] = value
+        self:LayoutSection(key)
+        return true
     end
-
-    local selected = frame._ctTextSection or key
-    local valid = false
-    for _, sectionKey in ipairs(textSections) do
-        if sectionKey == selected then valid = true break end
-    end
-    if not valid then
-        selected = key
-        frame._ctTextSection = key
-    end
-
-    local function getTextKey()
-        return frame._ctTextSection or key
-    end
-
-    local function refreshDialog()
-        LibEditMode:RefreshFrameSettings(frame)
+    local function dimension(name, field)
+        return {
+            kind = kind.Slider, name = name, default = 36,
+            minValue = 16, maxValue = 80, valueStep = 1,
+            disabled = hostDisabled,
+            get = function() return host[field] end,
+            set = function(_, value)
+                setGeometry(field, math.max(16, math.min(80, math.floor(value + 0.5))))
+            end,
+        }
     end
 
     local settings = {
         {
-            kind = LibEditMode.SettingType.Slider, name = "Icon width", default = 36,
-            minValue = 16, maxValue = 80, valueStep = 1,
-            disabled = function() return not canEditSection(key) end,
-            get = function() return db.frames[key].iconWidth or 36 end,
-            set = function(_, value)
-                if not canEditSection(key) then return end
-                db.frames[key].iconWidth = math.max(16, math.min(80, math.floor(value + 0.5)))
-                CT:LayoutSection(key)
+            kind = kind.Dropdown, name = "Layout", default = "horizontal",
+            values = LAYOUT_OPTIONS, disabled = hostDisabled,
+            get = function() return host.layout end,
+            set = function(_, value, fromReset)
+                if setGeometry("layout", value) and not fromReset then LibEditMode:RefreshFrameSettings(frame) end
             end,
         },
         {
-            kind = LibEditMode.SettingType.Slider, name = "Icon height", default = 36,
-            minValue = 16, maxValue = 80, valueStep = 1,
-            disabled = function() return not canEditSection(key) end,
-            get = function() return db.frames[key].iconHeight or 36 end,
-            set = function(_, value)
-                if not canEditSection(key) then return end
-                db.frames[key].iconHeight = math.max(16, math.min(80, math.floor(value + 0.5)))
-                CT:LayoutSection(key)
+            kind = kind.Dropdown, name = "Growth direction", default = "growRight",
+            values = function() return GROWTH_OPTIONS[host.layout] end,
+            disabled = hostDisabled,
+            get = function() return effectiveGrowth(host) end,
+            set = function(_, value) setGeometry("growDirection", value) end,
+        },
+        {
+            kind = kind.Dropdown, name = "Icons per row", default = 2,
+            values = COLUMN_OPTIONS, disabled = hostDisabled,
+            hidden = function() return host.layout ~= "grid" end,
+            get = function() return tonumber(host.gridCols) end,
+            set = function(_, value, fromReset)
+                if host.layout == "grid" or fromReset then setGeometry("gridCols", value) end
             end,
         },
+        dimension("Icon width", "iconWidth"),
+        dimension("Icon height", "iconHeight"),
     }
 
-    if #textSections > 1 then
-        local values = {}
-        for _, sectionKey in ipairs(textSections) do
-            table.insert(values, { text = sectionKey:sub(1, 1):upper() .. sectionKey:sub(2), value = sectionKey })
+    local textKey = frame._ctTextSection or key
+    if self:GetHostKey(textKey) ~= key then textKey = key end
+    frame._ctTextSection = textKey
+    local contributors
+    for _, sec in ipairs(sections) do
+        if sec.name ~= key and self:GetHostKey(sec.name) == key then
+            contributors = contributors or { { text = sectionLabel(key), value = key } }
+            table.insert(contributors, { text = sectionLabel(sec.name), value = sec.name })
         end
+    end
+    if contributors then
         table.insert(settings, {
-            kind = LibEditMode.SettingType.Dropdown, name = "Text section", default = key,
-            values = values,
-            get = getTextKey,
+            kind = kind.Dropdown, name = "Text section", default = key,
+            values = contributors, disabled = hostDisabled,
+            get = function() return frame._ctTextSection end,
             set = function(_, value, fromReset)
-                if fromReset then return end
+                if fromReset or hostDisabled() or self:GetHostKey(value) ~= key then return end
                 frame._ctTextSection = value
-                refreshDialog()
+                self:UpdateSectionFrameSettings(frame, key, LibEditMode)
             end,
         })
     end
 
+    local text = frames[textKey]
+    local function textDisabled()
+        return hostDisabled() or frame._ctTextSection ~= textKey or self:GetHostKey(textKey) ~= key
+    end
+    local function addFonts(label, prefix, defaultSize, apply)
+        local font, size, enabled = prefix .. "Font", prefix .. "FontSize", prefix .. "Enabled"
+        local function disabled() return textDisabled() or text[enabled] == false end
+        table.insert(settings, {
+            kind = kind.Dropdown, name = label .. " font", default = "Fonts\\FRIZQT__.TTF",
+            values = FONT_OPTIONS, disabled = disabled,
+            get = function() return text[font] end,
+            set = function(_, value)
+                if disabled() then return end
+                text[font] = value
+                apply(self, textKey)
+            end,
+        })
+        table.insert(settings, {
+            kind = kind.Slider, name = label .. " size", default = defaultSize,
+            minValue = 8, maxValue = 24, valueStep = 1,
+            disabled = disabled,
+            get = function() return text[size] end,
+            set = function(_, value)
+                if disabled() then return end
+                text[size] = math.max(8, math.min(24, math.floor(value + 0.5)))
+                apply(self, textKey)
+            end,
+        })
+    end
+
+    if tracksStacks(textKey) then
+        table.insert(settings, {
+            kind = kind.Checkbox, name = "Show stack count", default = true,
+            disabled = textDisabled,
+            get = function() return text.stackCountEnabled ~= false end,
+            set = function(_, value)
+                if textDisabled() then return end
+                text.stackCountEnabled = value
+                for _, btn in ipairs(sectionMap[textKey].buttons) do
+                    local count = btn._stackCount
+                    if value and count then btn.countText:SetText(tostring(count)) end
+                    btn.countText:SetShown(value and count ~= nil)
+                end
+            end,
+        })
+        addFonts("Stack count", "stackCount", 12, self.ApplySectionFont)
+    end
     table.insert(settings, {
-        kind = LibEditMode.SettingType.Checkbox, name = "Show stack count", default = true,
-        disabled = function() return not canEditSection(getTextKey()) end,
-        get = function() return db.frames[getTextKey()].stackCountEnabled ~= false end,
+        kind = kind.Checkbox, name = "Show cooldown text", default = true,
+        disabled = textDisabled,
+        get = function() return text.cdCountEnabled ~= false end,
         set = function(_, value)
-            local textKey = getTextKey()
-            if not canEditSection(textKey) then return end
-            db.frames[textKey].stackCountEnabled = value
-            sectionMap[textKey]:RebuildIcons()
+            if textDisabled() then return end
+            text.cdCountEnabled = value
+            self:ApplyCooldownFont(textKey)
         end,
     })
-    table.insert(settings, {
-        kind = LibEditMode.SettingType.Slider, name = "Stack count font size", default = 12,
-        minValue = 8, maxValue = 24, valueStep = 1,
-        disabled = function() return not canEditSection(getTextKey()) end,
-        get = function() return db.frames[getTextKey()].stackCountFontSize or 12 end,
-        set = function(_, value)
-            local textKey = getTextKey()
-            if not canEditSection(textKey) then return end
-            db.frames[textKey].stackCountFontSize = math.max(8, math.min(24, math.floor(value + 0.5)))
-            CT:ApplySectionFont(textKey)
-        end,
-    })
-    table.insert(settings, {
-        kind = LibEditMode.SettingType.Dropdown, name = "Stack count font", default = "Fonts\\FRIZQT__.TTF",
-        values = FONT_OPTIONS,
-        disabled = function() return not canEditSection(getTextKey()) end,
-        get = function() return db.frames[getTextKey()].stackCountFont or "Fonts\\FRIZQT__.TTF" end,
-        set = function(_, value)
-            local textKey = getTextKey()
-            if not canEditSection(textKey) then return end
-            db.frames[textKey].stackCountFont = value
-            CT:ApplySectionFont(textKey)
-        end,
-    })
-    table.insert(settings, {
-        kind = LibEditMode.SettingType.Checkbox, name = "Show cooldown count", default = true,
-        disabled = function() return not canEditSection(getTextKey()) end,
-        get = function() return db.frames[getTextKey()].cdCountEnabled ~= false end,
-        set = function(_, value)
-            local textKey = getTextKey()
-            if not canEditSection(textKey) then return end
-            db.frames[textKey].cdCountEnabled = value
-            CT:ApplyCooldownFont(textKey)
-        end,
-    })
-    table.insert(settings, {
-        kind = LibEditMode.SettingType.Slider, name = "Cooldown count font size", default = 14,
-        minValue = 8, maxValue = 24, valueStep = 1,
-        disabled = function() return not canEditSection(getTextKey()) end,
-        get = function() return db.frames[getTextKey()].cdCountFontSize or 14 end,
-        set = function(_, value)
-            local textKey = getTextKey()
-            if not canEditSection(textKey) then return end
-            db.frames[textKey].cdCountFontSize = math.max(8, math.min(24, math.floor(value + 0.5)))
-            CT:ApplyCooldownFont(textKey)
-        end,
-    })
-    table.insert(settings, {
-        kind = LibEditMode.SettingType.Dropdown, name = "Cooldown count font", default = "Fonts\\FRIZQT__.TTF",
-        values = FONT_OPTIONS,
-        disabled = function() return not canEditSection(getTextKey()) end,
-        get = function() return db.frames[getTextKey()].cdCountFont or "Fonts\\FRIZQT__.TTF" end,
-        set = function(_, value)
-            local textKey = getTextKey()
-            if not canEditSection(textKey) then return end
-            db.frames[textKey].cdCountFont = value
-            CT:ApplyCooldownFont(textKey)
-        end,
-    })
+    addFonts("Cooldown", "cdCount", 14, self.ApplyCooldownFont)
 
     LibEditMode:AddFrameSettings(frame, settings)
+    LibEditMode:RefreshFrameSettings(frame)
 end
 
 function CT:RefreshSectionFrameSettings()
@@ -497,13 +531,13 @@ function CT:CreateSectionFrame(key)
 
     local LibEditMode = LibStub and LibStub("LibEditMode", true)
     if LibEditMode then
-        local displayName = "MathWroQOL - CT " .. (sectionMap[key].displayName or key:sub(1,1):upper() .. key:sub(2))
+        local displayName = "MathWroQOL - " .. sectionLabel(key)
         LibEditMode:AddFrame(frame, function(_, _, point, x, y)
             if not canEditSection(key) then return end
             db.frames[key].point = point
             db.frames[key].x     = math.floor(x + 0.5)
             db.frames[key].y     = math.floor(y + 0.5)
-            CT:LayoutSection(CT:GetHostKey(key))
+            CT:LayoutSection(key)
         end, DEFAULT_POSITIONS[key], displayName)
         self:UpdateSectionFrameSettings(frame, key, LibEditMode)
     end
