@@ -78,6 +78,14 @@ function H.load(interfaceVersion, module)
     H.inCombat, H.current, H.popup = false, nil, nil
     H.root, H.openedCategoryID = nil, nil
     H.played, H.redraws = nil, 0
+    local callbacks = {}
+    EventRegistry = {}
+    function EventRegistry:RegisterCallback(event, fn, owner)
+        callbacks[event] = function(...) fn(owner, ...) end
+    end
+    function EventRegistry:TriggerEvent(event, ...)
+        if callbacks[event] then callbacks[event](...) end
+    end
     H.loaded, H.libs, H.items, H.itemRequests = {}, {}, {}, {}
     H.cvars, H.cvarWrites = { SpellQueueWindow = "277", cameraDistanceMaxZoomFactor = "2.0" }, {}
     timers, frames, nextCategory = {}, {}, 0
@@ -234,6 +242,7 @@ function H.load(interfaceVersion, module)
         notify(self, name)
     end
     assert(loadfile("Config/Native.lua"))("MathWroQOL", addon)
+    assert(loadfile("Config/ConsumableOrder.lua"))("MathWroQOL", addon)
     assert(loadfile("Config/BuffHealthColor.lua"))("MathWroQOL", addon)
     assert(loadfile("Config/Simple.lua"))("MathWroQOL", addon)
     addon.SettingsUI.Message = function(message)

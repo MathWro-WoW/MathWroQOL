@@ -15,15 +15,6 @@ local CATEGORIES = {
 }
 local COMBAT_EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 
-local function positiveInteger(text)
-    local value = tonumber(text)
-    if not value or value ~= value or value == math.huge
-        or value <= 0 or value ~= math.floor(value) then
-        return nil
-    end
-    return value
-end
-
 local function outOfCombat()
     return not InCombatLockdown()
 end
@@ -31,13 +22,7 @@ end
 function UI.BuildCombatTracker(parentCategory)
     local main = UI.Page(parentCategory, "Combat Tracker")
     local page = UI.Page(main.category, "Consumables")
-    local selectedItem = 0
-    local itemInfo = CreateFrame("Frame")
-    itemInfo:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-    itemInfo:SetScript("OnEvent", function(_, _, itemID, success)
-        -- Other item labels are generated when the dropdown opens.
-        if success and itemID == selectedItem then UI.Refresh(page) end
-    end)
+    local setCategory
     local tracker = addon.combatTracker
     local macroStatus = "Creates two account-wide General macros. Each follows this character's selection and has no action when that type is off or missing."
 
@@ -47,11 +32,6 @@ function UI.BuildCombatTracker(parentCategory)
 
     local function frameDB(key)
         return db().frames[key]
-    end
-
-    local function consumablesSection()
-        local tracker = addon.combatTracker
-        return tracker and tracker.sections and tracker.sections.consumables
     end
 
     local function trackerEnabled()
@@ -64,13 +44,6 @@ function UI.BuildCombatTracker(parentCategory)
 
     local function consumablesEnabled()
         return sectionEnabled("consumables")
-    end
-
-    local function orderAvailable()
-        local section = consumablesSection()
-        return consumablesEnabled() and section ~= nil
-            and type(section.BuildDefaultOrder) == "function"
-            and type(section.CONSUMABLE_IDS) == "table"
     end
 
     local function changed(key)
@@ -88,94 +61,6 @@ function UI.BuildCombatTracker(parentCategory)
 
     local function frameWatch(key)
         return { "combatTracker_enabled", frameID(key, "enabled") }
-    end
-
-    -- The section's static catalog builder returns a fresh order without writes.
-    local function defaultOrder()
-        local section = consumablesSection()
-        if not section or type(section.BuildDefaultOrder) ~= "function" then
-            return {}
-        end
-        return section.BuildDefaultOrder(frameDB("consumables"))
-    end
-
-    local function synchronizedOrder(source)
-        local defaults = defaultOrder()
-        if not source or #source == 0 then return defaults end
-        local tracked, result = {}, {}
-        for _, id in ipairs(defaults) do tracked[id] = true end
-        for _, id in ipairs(source) do
-            if tracked[id] then
-                result[#result + 1] = id
-                tracked[id] = nil
-            end
-        end
-        for _, id in ipairs(defaults) do
-            if tracked[id] then result[#result + 1] = id end
-        end
-        return result
-    end
-
-    local function currentOrder()
-        return synchronizedOrder(frameDB("consumables").itemOrder)
-    end
-
-    local function selectedIndex(order)
-        if selectedItem == 0 then return nil end
-        for index, id in ipairs(order) do
-            if id == selectedItem then return index end
-        end
-    end
-
-    local function selectedValue()
-        if selectedIndex(currentOrder()) then return selectedItem end
-        return 0
-    end
-
-    local function itemCategory(id)
-        local section = consumablesSection()
-        local catalog = section and section.CONSUMABLE_IDS or {}
-        for _, category in ipairs(CATEGORIES) do
-            for _, catalogID in ipairs(catalog[category.catalog] or {}) do
-                if id == catalogID then
-                    return category.category, section.ITEM_RANK and section.ITEM_RANK[id]
-                end
-            end
-        end
-        return "Custom"
-    end
-
-    local function itemOptions()
-        local options = {}
-        local order = currentOrder()
-        if #order == 0 then
-            return { { value = 0, label = "No items" } }
-        end
-        options[#options + 1] = { value = 0, label = "Select an item" }
-        for index, id in ipairs(order) do
-            local name, link, icon
-            if C_Item and C_Item.GetItemInfo then
-                local info = { C_Item.GetItemInfo(id) }
-                name, link, icon = info[1], info[2], info[10]
-            end
-            local category, rank = itemCategory(id)
-            if not rank and category ~= "Healthstone"
-                and C_TradeSkillUI and C_TradeSkillUI.GetItemCraftedQualityByItemInfo then
-                rank = C_TradeSkillUI.GetItemCraftedQualityByItemInfo(link or id)
-            end
-            local label = tostring(index) .. ". " .. (name or ("Item #" .. tostring(id)))
-                .. " (" .. category .. ")"
-            if rank then
-                label = label .. " |A:Professions-Icon-Quality-12-Tier"
-                    .. tostring(rank) .. "-Small:14:14|a"
-            end
-            options[#options + 1] = {
-                value = id,
-                label = label,
-                icon = icon or 134400,
-            }
-        end
-        return options
     end
 
     local function frameCheckbox(key, field, label, default, extra)
@@ -330,7 +215,7 @@ function UI.BuildCombatTracker(parentCategory)
                         return false, "Enter positive integer item IDs separated by commas."
                     end
                     for token in trimmed:gmatch("[^,]+") do
-                        local id = positiveInteger(token)
+                        local id = UI.PositiveInteger(token)
                         if not id then
                             return false, "Enter positive integer item IDs separated by commas."
                         end
@@ -376,14 +261,7 @@ function UI.BuildCombatTracker(parentCategory)
                 if value == nil then return category.default end
                 return value == true
             end,
-            function(value)
-                local frame = frameDB("consumables")
-                -- Materialize the old effective order before changing its tracked set.
-                local order = currentOrder()
-                frame[category.field] = value
-                frame.itemOrder = synchronizedOrder(order)
-                changed("consumables")
-            end,
+            function(value) setCategory(category.field, value) end,
             {
                 enabled = consumablesEnabled,
                 guard = consumablesEnabled,
@@ -467,119 +345,11 @@ function UI.BuildCombatTracker(parentCategory)
     })
     UI.Text(page, function() return macroStatus end, foodOptions)
 
-    UI.Header(page, "Item Display Order")
-    UI.Button(page, "Restore the default item order", "Reset Order", function()
-        frameDB("consumables").itemOrder = defaultOrder()
-        changed("consumables")
-    end, {
-        enabled = orderAvailable,
-        guard = orderAvailable,
+    setCategory = UI.BuildConsumableOrder(page, tracker.sections.consumables, frameDB("consumables"), CATEGORIES, {
+        enabled = consumablesEnabled,
+        guard = consumablesEnabled,
         watch = frameWatch("consumables"),
-    })
-
-    UI.Dropdown(page, frameID("consumables", "selectedItem"), "Selected item", nil,
-        selectedValue,
-        function(value) selectedItem = tonumber(value) or 0 end,
-        itemOptions,
-        {
-            variableType = "number",
-            enabled = orderAvailable,
-            guard = orderAvailable,
-            watch = frameWatch("consumables"),
-            refresh = true,
-        })
-
-    local function canMove(direction)
-        if not orderAvailable() then return false end
-        local order = currentOrder()
-        local index = selectedIndex(order)
-        return index ~= nil and index + direction >= 1 and index + direction <= #order
-    end
-
-    local function moveSelected(direction)
-        local order = currentOrder()
-        local index = selectedIndex(order)
-        if not index or index + direction < 1 or index + direction > #order then return end
-        order[index], order[index + direction] = order[index + direction], order[index]
-        frameDB("consumables").itemOrder = order
-        changed("consumables")
-    end
-
-    local selectionWatch = {
-        "combatTracker_enabled",
-        frameID("consumables", "enabled"),
-        frameID("consumables", "selectedItem"),
-    }
-    UI.Button(page, "Move selected item earlier", "Move Up", function()
-        moveSelected(-1)
-    end, {
-        enabled = function() return canMove(-1) end,
-        guard = function() return canMove(-1) end,
-        watch = selectionWatch,
-    })
-    UI.Button(page, "Move selected item later", "Move Down", function()
-        moveSelected(1)
-    end, {
-        enabled = function() return canMove(1) end,
-        guard = function() return canMove(1) end,
-        watch = selectionWatch,
-    })
-
-    local function canRemove()
-        if not orderAvailable() or not selectedIndex(currentOrder()) then return false end
-        return itemCategory(selectedItem) == "Custom"
-    end
-
-    UI.Button(page, "Remove selected custom item", "Remove", function()
-        local id = selectedItem
-        local order = currentOrder()
-        local index = selectedIndex(order)
-        if not index then return end
-        local frame = frameDB("consumables")
-        if frame.customItems then frame.customItems[id] = nil end
-        table.remove(order, index)
-        frame.itemOrder = order
-        selectedItem = 0
-        changed("consumables")
-    end, {
-        enabled = canRemove,
-        guard = canRemove,
-        watch = selectionWatch,
-    })
-
-    UI.Button(page, "Add a custom item by item ID", "Add", function()
-        UI.Input(page, "Add custom item ID", "", function(text)
-            if not orderAvailable() then
-                return false, "The consumable catalog is unavailable or the section is disabled."
-            end
-            local id = positiveInteger(text)
-            if not id then return false, "Enter a positive integer item ID." end
-            local category = itemCategory(id)
-            if category ~= "Custom" then
-                return false, "Already built in: " .. category .. ". Enable its category above instead."
-            end
-            local order = currentOrder()
-            local frame = frameDB("consumables")
-            frame.customItems = frame.customItems or {}
-            frame.customItems[id] = true
-            local found = false
-            for _, existingID in ipairs(order) do
-                if existingID == id then
-                    found = true
-                    break
-                end
-            end
-            if not found then order[#order + 1] = id end
-            frame.itemOrder = order
-            selectedItem = id
-            changed("consumables")
-            return true
-        end, { guard = orderAvailable })
-    end, {
-        enabled = orderAvailable,
-        guard = orderAvailable,
-        watch = frameWatch("consumables"),
-    })
+    }, function() changed("consumables") end)
 
     UI.Header(main, "Masque")
     local function masqueAvailable()

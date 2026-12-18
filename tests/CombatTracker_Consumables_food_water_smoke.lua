@@ -544,6 +544,11 @@ defineItem(271884, 1295247, 31, 295, true, false)
 setBags({ { itemID = 241305, stackCount = 20 }, { itemID = 241304, stackCount = 3 },
     { itemID = 271883, stackCount = 2 }, { itemID = 271884, stackCount = 1 },
     { itemID = 800, stackCount = 2 } }, { { itemID = 271883, stackCount = 3 } })
+local orderUpdates = {}
+section.onItemsChanged = function()
+    local button = section.buttons[2]
+    orderUpdates[#orderUpdates + 1] = button and button._itemID or 0
+end
 section:ScanBags()
 section:ScanBags()
 assertIcons("9000,271883,800", "strongest-only must preserve custom placeholders, order and automatic food")
@@ -561,6 +566,9 @@ assertIcons("9000,241304", "depleted concentrated potions should fall back to or
 setBags({})
 section:ScanBags()
 assertIcons("9000", "no carried rank must mean no built-in placeholder")
+assert(table.concat(orderUpdates, ",") == "271883,271884,241304,0",
+    "the order editor must see the completed rank changes and depletion, not identical bag scans")
+section.onItemsChanged = nil
 selectionDb.strongestOnly = false
 section:ScanBags()
 assertIcons("241305,9000,241304,271884,271883", "normal mode must restore all missing icons in saved order")

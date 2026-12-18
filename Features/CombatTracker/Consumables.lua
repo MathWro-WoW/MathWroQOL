@@ -270,9 +270,12 @@ local function updateButtons(owner, active)
     while #owner.buttons < #active do
         table.insert(owner.buttons, CT.CreateButton(owner.name))
     end
+    local itemsChanged = false
     for i, btn in ipairs(owner.buttons) do
         local entry = active[i]
-        btn._itemID = entry and entry.itemID
+        local itemID = entry and entry.itemID
+        if owner.onItemsChanged and btn._itemID ~= itemID then itemsChanged = true end
+        btn._itemID = itemID
         btn._category = entry and entry.category
         btn._spellID = entry and entry.spellID
         btn._isFoodWater = entry and entry.showSingleCount == true or false
@@ -296,6 +299,7 @@ local function updateButtons(owner, active)
     CT:ApplySectionFont(owner.name)
     CT:ApplyCooldownFont(owner.name)
     CT:LayoutSection(CT:GetHostKey(owner.name))
+    if itemsChanged then owner.onItemsChanged() end
 end
 
 function CT:RefreshFoodWater()

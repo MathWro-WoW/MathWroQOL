@@ -182,6 +182,13 @@ function UI.Button(page, label, text, callback, config)
     return row
 end
 
+function UI.PositiveInteger(text)
+    local value = tonumber(text)
+    if value and value > 0 and value < math.huge and value == math.floor(value) then
+        return value
+    end
+end
+
 function UI.Input(page, title, initial, apply, config)
     if config and config.guard and not config.guard() then return end
     local key = "MATHWROQOL_SETTINGS_INPUT"

@@ -32,6 +32,8 @@ The per-feature validation table in [AGENTS.md](../AGENTS.md#per-feature-validat
 
 ### Tracker settings and consumables
 
+- Under **Item Display Order**, drag both ways and drop outside to cancel. Click an item, scroll to the opposite end and click its destination. Check the insertion line, right-click cancellation, item tooltips, late names, ranks and custom-only Remove after scrolling. Verify **On tracker only** follows depletion, preserves hidden items when moving, and excludes automatic food/water. Check Add, empty categories, Reset Order and `/reload` against the live icons. Automated coverage: `tests/Config_CombatTracker_smoke.lua`.
+
 - In **Combat Tracker → Consumables**, carry three healing potion variants. Toggle **Show only the strongest rank** and verify one usable potion, correct count, automatic fallback on depletion, and restored ordering when turned off. Check equal-rank fleeting priority, distinct combat effects, a custom item and a level-restricted potion. A built-in ID cannot be added as custom.
 - In Retail combat, use an ordinary Healthstone with charges remaining. It should dim immediately, stay dim after bag updates, then show the actual timer on leaving combat. Check with desaturation on and off, a combat `/reload`, and a Demonic Healthstone separately. Forever stones should keep their normal shared timer.
 - Toggle Food and Water independently. Verify preferences and macro controls disappear only when both are off, retain choices and reject combat-locked actions. Check **Create Food & Water Macros** in General Macros.

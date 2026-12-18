@@ -1,4 +1,56 @@
 local H = dofile("tests/SettingsHarness.lua")
+
+-- Only the native template and cursor are simulated. Exercise real pooled-row handlers.
+GameTooltip = {}
+function GameTooltip:IsOwned(item) return self.owner == item end
+function GameTooltip:SetOwner(item) self.owner = item end
+function GameTooltip:SetItemByID(id) self.itemID = id end
+function GameTooltip:Show() self.shown = true end
+function GameTooltip:Hide() self.shown = false end
+local function widget(parent)
+    local w = { parent = parent, scripts = {} }
+    function w:GetParent() return self.parent end
+    function w:SetScript(name, fn) self.scripts[name] = fn end
+    function w:RegisterForClicks() end
+    function w:RegisterForDrag() end
+    function w:RegisterEvent(event) self.event = event end
+    function w:UnregisterEvent() self.event = nil end
+    function w:SetText(value) self.text = value end
+    function w:SetTexture(value) self.texture = value end
+    function w:SetShown(value) self.shown = value end
+    function w:IsForbidden() return false end
+    return w
+end
+
+local function bind(index, recycled)
+    local row = recycled or setmetatable(widget(), { __index = MathWroQOLOrderRowMixin })
+    if not recycled then
+        row.Item, row.Remove = widget(row), widget(row)
+        row.Item.Number, row.Item.Icon, row.Item.Name, row.Item.Detail = widget(), widget(), widget(), widget()
+        row.Item.Selected, row.Item.Before, row.Item.After = widget(), widget(), widget()
+        row:OnLoad()
+    else
+        row:Release()
+    end
+    for _, entry in ipairs(H.current.layout.rows) do
+        if entry.template == "MathWroQOLOrderRowTemplate" and entry.data.index == index and entry:ShouldShow() then
+            row:Init(entry)
+            return row
+        end
+    end
+end
+
+local function click(row, button)
+    row.Item.scripts.OnClick(row.Item, button or "LeftButton")
+    H.flush()
+end
+
+local function drag(row, target)
+    function GetMouseFoci() return { target and target.Item } end
+    row.Item.scripts.OnDragStart(row.Item)
+    row.Item.scripts.OnDragStop(row.Item)
+    H.flush()
+end
 for _, interface in ipairs({ 120100, 16001 }) do
     local addon = H.load(interface, "Config/CombatTracker.lua")
     local tracker = H.catalogs()
@@ -11,12 +63,12 @@ for _, interface in ipairs({ 120100, 16001 }) do
     local main = addon.SettingsUI.BuildCombatTracker({})
     H.open(main)
     H.click("Open Consumables")
-    local page = { category = H.setting("combatTracker_frames_consumables_selectedItem").category }
+    local page = { category = H.setting("combatTracker_frames_consumables_strongestOnly").category }
     page.layout = page.category.layout
     assert(H.openedCategoryID == page.category:GetID() and page.category.parent == main.category,
         "the main tracker page must lead directly to its item editor")
     H.open(page)
-    H.options("combatTracker_frames_consumables_selectedItem")
+    assert(not bind(1), "disabled tracking must not expose editable rows")
     assert(H.snapshot(addon.db) == saved and #H.notified == 0 and #H.itemRequests == 0,
         "opening the menu must not rewrite item order, add defaults, or scan inventory")
     H.set("combatTracker_frames_consumables_hideIfMissing", false)
@@ -32,37 +84,55 @@ for _, interface in ipairs({ 120100, 16001 }) do
         "catalog items cannot become unremovable custom entries")
     H.cancelInput()
     H.scrollOffset = 320
-    H.set("combatTracker_frames_consumables_selectedItem", healingID)
-    assert(H.scrollOffset == 320 and H.button("Move Up").enabled,
-        "selecting an item must update the editor without jumping to the top")
+    local custom, healing, combat = bind(1), bind(2), bind(3)
+    assert(custom.Remove.shown and not healing.Remove.shown and healing.Item.Name.text:find(tostring(healingID)),
+        "only custom rows offer removal, and uncached items must be identifiable")
+    H.items[healingID] = { name = "Healing Potion", icon = 123456 }
     local redraws = H.redraws
-    H.fire("GET_ITEM_INFO_RECEIVED", 900009, true)
+    healing.scripts.OnEvent(healing, "GET_ITEM_INFO_RECEIVED", 900009, true)
+    assert(healing.Item.Icon.texture ~= 123456)
+    healing.scripts.OnEvent(healing, "GET_ITEM_INFO_RECEIVED", healingID, true)
+    assert(healing.Item.Icon.texture == 123456 and healing.Item.Name.text:find("Healing Potion") and H.redraws == redraws,
+        "late data must update just the relevant row")
+    local before = H.snapshot(frame.itemOrder)
+    click(healing)
+    assert(H.snapshot(frame.itemOrder) == before and bind(2).Item.Selected.shown, "picking a row must not move it")
+    combat.Item.scripts.OnEnter(combat.Item)
+    assert(combat.Item.After.shown and not combat.Item.Before.shown and GameTooltip.itemID == combatID,
+        "moving down must preview insertion after the hovered item")
+    combat.Item.scripts.OnLeave(combat.Item)
+    assert(not combat.Item.After.shown and not GameTooltip.shown)
+    click(combat, "RightButton")
+    drag(healing, nil)
+    assert(before == H.snapshot(frame.itemOrder) and not bind(2).Item.Selected.shown,
+        "right click and dropping outside must cancel")
+    drag(combat, custom)
+    assert(H.scrollOffset == 320 and frame.itemOrder[1] == combatID and frame.itemOrder[2] == 900001
+        and frame.itemOrder[3] == healingID, "dragging to first place must insert, not swap or reset scrolling")
+    combat = bind(1, custom)
+    assert(not combat.Remove.shown, "recycled rows must clear custom actions")
+    combat.Remove.scripts.OnClick(combat.Remove)
+    assert(frame.itemOrder[1] == combatID)
+    click(combat)
+    click(bind(3))
+    assert(frame.itemOrder[1] == 900001 and frame.itemOrder[2] == healingID and frame.itemOrder[3] == combatID,
+        "two clicks must move to the requested position in either direction")
+    local onlyShown = "combatTracker_frames_consumables_onTrackerOnly"
+    section.buttons = { { _itemID = 900001 }, { _itemID = combatID }, { _category = "food", _itemID = 100 } }
+    H.set(onlyShown, true)
+    assert(bind(1).Remove.shown and not bind(3), "omit automatic food and filtered ranks")
+    drag(bind(2), bind(1))
+    assert(frame.itemOrder[1] == combatID and frame.itemOrder[2] == 900001 and frame.itemOrder[3] == healingID,
+        "filtered moves must retain hidden items")
+    section.buttons = {}
+    section.onItemsChanged()
     H.flush()
-    assert(H.redraws == redraws, "unrelated item loads must not interrupt the editor")
-    local dropdown = H.setting("combatTracker_frames_consumables_selectedItem").row
-    if dropdown.OnShow then dropdown.OnShow() end
-    H.items[healingID] = { name = "Healing Potion" }
-    H.fire("GET_ITEM_INFO_RECEIVED", healingID, true)
+    assert(not bind(1), "the filtered order must follow depletion")
+    H.set(onlyShown, false)
+    local remove = bind(2).Remove
+    remove.scripts.OnClick(remove)
     H.flush()
-    assert(H.redraws == redraws, "item data must not rebuild a dropdown while the player scrolls it")
-    if dropdown.OnHide then dropdown.OnHide() end
-    H.scrollOffset = 405
-    H.flush()
-    assert(H.scrollOffset == 405 and H.redraws == redraws + 1,
-        "loading the selected item must respect scrolling since the event")
-    H.click("Move Up")
-    assert(H.scrollOffset == 405 and not H.button("Move Up").enabled,
-        "moving an item must update the buttons in place")
-    assert(frame.itemOrder[1] == healingID and frame.itemOrder[2] == 900001 and frame.itemOrder[3] == combatID)
-    H.click("Move Down")
-    assert(frame.itemOrder[1] == 900001 and frame.itemOrder[2] == healingID)
-    H.set("combatTracker_frames_consumables_selectedItem", combatID)
-    H.click("Remove")
-    assert(frame.itemOrder[3] == combatID, "catalog items must not be removable as custom items")
-    H.set("combatTracker_frames_consumables_selectedItem", 900001)
-    H.click("Remove")
-    assert(not frame.customItems[900001] and frame.itemOrder[1] == healingID
-        and H.get("combatTracker_frames_consumables_selectedItem") == 0)
+    assert(not frame.customItems[900001] and frame.itemOrder[1] == combatID and frame.itemOrder[2] == healingID)
     H.click("Add")
     H.input("12.5")
     assert(H.popup and not frame.customItems[12.5], "invalid item IDs must leave an editable dialog")
@@ -72,12 +142,24 @@ for _, interface in ipairs({ 120100, 16001 }) do
     local count = 0
     for _, id in ipairs(frame.itemOrder) do if id == 900002 then count = count + 1 end end
     assert(frame.customItems[900002] and count == 1, "adding an existing custom item must not duplicate its display order")
+    H.cancelInput()
     H.set("combatTracker_frames_consumables_showCombatPotions", false)
     for _, id in ipairs(frame.itemOrder) do assert(id ~= combatID, "disabling a category must remove its tracked entries") end
     assert(frame.customItems[900002], "category changes must retain explicit custom items")
     H.set("combatTracker_frames_consumables_showCombatPotions", true)
     H.click("Reset Order")
     assert(H.snapshot(frame.itemOrder) == H.snapshot(section.BuildDefaultOrder(frame)), "reset must restore the real client-specific catalog order")
+    local last = bind(#frame.itemOrder)
+    assert(last.Remove.shown, "custom items must remain accessible at the end of long catalogs")
+    click(last)
+    EventRegistry:TriggerEvent("SettingsPanel.OnHide")
+    assert(not bind(#frame.itemOrder).Item.Selected.shown, "closing Settings cancels a pending move")
+    click(last)
+    click(bind(1))
+    assert(frame.itemOrder[1] == 900002, "a two-click move must work across the whole catalog")
+    H.open(main)
+    H.open(page)
+    assert(bind(1).Remove.shown, "reopening the editor must show the saved order")
     local preference = "combatTracker_frames_consumables_foodWaterPreference"
     local food = "combatTracker_frames_consumables_showFood"
     local water = "combatTracker_frames_consumables_showWater"
@@ -88,6 +170,16 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set(food, true)
     assert(H.scrollOffset == 125 and H.setting(preference).row.shown,
         "revealing dependent settings must not reset scroll position")
+    local dropdown = H.setting(preference).row
+    local previous = H.redraws
+    if dropdown.OnShow then dropdown.OnShow() end
+    H.fire("ADDON_LOADED", "Masque")
+    H.flush()
+    assert(H.redraws == previous, "late data must not rebuild an open dropdown")
+    if dropdown.OnHide then dropdown.OnHide() end
+    H.scrollOffset = 160
+    H.flush()
+    assert(H.scrollOffset == 160 and H.redraws == previous + 1, "deferred refresh must keep the latest scroll position")
     H.set(preference, "quantity")
     H.set(food, false)
     assert(not H.setting(preference).row.shown)

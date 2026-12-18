@@ -22,6 +22,7 @@ Libs\LibEditMode\widgets\colorpicker.lua
 Core.lua
 Features\TaintDiagnostics.lua
 Config\Native.lua
+Config\ConsumableOrder.lua
 Config\Widgets.xml
 Config\Simple.lua
 Config\CombatTracker.lua
