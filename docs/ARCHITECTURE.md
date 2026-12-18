@@ -37,7 +37,7 @@ Defined in `MathWroQOL.toc`:
 
 1. Vendored LibStub, then LibEditMode and its pools/widgets.
 2. `Core.lua`: framework, defaults, and login event handler; then `Features/TaintDiagnostics.lua`, registered first so an enabled capture starts before other feature initializers.
-3. `Config\Native.lua`, `Config\Widgets.xml`, the page builders in `Config\Simple.lua`, `Config\CombatTracker.lua`, `Config\ExternalTracker.lua`, and `Config\Integrations.lua`, and the native Folio footer in `Config\FolioEquipmentSets.lua`; then `Config.lua` for category assembly.
+3. `Config\Native.lua`, `Config\Widgets.xml`, the page builders in `Config\Simple.lua`, `Config\CombatTracker.lua`, `Config\ExternalTracker.lua`, `Config\BuffHealthColor.lua` and `Config\Integrations.lua`, and the native Folio footer in `Config\FolioEquipmentSets.lua`; then `Config.lua` for category assembly. The buff editor and runtime use Core's shared built-in profiles. Persist explicit `false` for unchecked default-on preferences: missing keys are restored on load.
 4. Remaining feature modules in manifest order. In `Features/CombatTracker/`, `Tracker.lua` precedes its section modules and food/water extensions.
 
 Core's `PLAYER_LOGIN` handler initializes features before Config's handler builds categories. This makes initialized racial catalogs available without adding settings-driven gameplay scans. Keep the two TOCs authoritative for the exact file sequence.
@@ -147,7 +147,7 @@ With EllesmereUI CDM enabled, read `cdmBarFrames.buffs`, `cdmBarIcons.buffs`, an
 
 Native pooled items, aura state, and provider icon lists are left untouched. Disabling hides the companion and unregisters events; retained hooks and queued callbacks return before feature work. Only the primary Ellesmere Buffs row and native viewer are supported.
 
-`heroicStrike.glowType` defaults to `"none"` and is selected in Other Addon Tweaks → Cooldown Manager Tweaks. Its native glow uses the shared helper on the companion frame, follows rendered width/height, and inherits provider visibility. Proc consumption, leaving Arms, and feature disable stop the animation; a subsequent proc restarts it.
+`heroicStrike.glowType` defaults to `"none"` and is selected in Integrations → Cooldown Manager. Its native glow uses the shared helper on the companion frame, follows rendered width/height, and inherits provider visibility. Proc consumption, leaving Arms, and feature disable stop the animation; a subsequent proc restarts it.
 
 ---
 
@@ -195,7 +195,7 @@ addon.editModeNudge = EditModeNudge  -- in EditModeNudge.lua top-level
 
 ### Combat Tracker's floating Edit Mode settings
 
-`CT:CreateSectionFrame` registers both the movable anchor and appearance settings with LibEditMode. Clicking a native highlighted selection opens LibEditMode's floating dialog, using its actual pooled slider/checkbox/dropdown widgets. `Config/CombatTracker.lua` retains section enablement, layout/merge/growth, desaturation, exclusions, and item controls, but does not duplicate icon-size or count/cooldown-text appearance controls.
+`CT:CreateSectionFrame` registers the movable anchor and settings with LibEditMode. The host owns layout, growth, grid columns and icon dimensions. Only item quantities need stack controls. `Config/CombatTracker.lua` retains section enablement, merging, desaturation, exclusions and item controls. Rebuild only the affected section for filter edits; desaturation only refreshes cooldowns.
 
 Existing `frames.<section>` appearance keys are reused without migration: `iconWidth`/`iconHeight` (16–80), `stackCountEnabled`/`stackCountFontSize` (8–24)/`stackCountFont`, and `cdCountEnabled`/`cdCountFontSize` (8–24)/`cdCountFont`. Setters return in combat or while their tracker/section is disabled. Size setters only relayout; font setters apply to existing buttons without rescanning gameplay state. Empty anchors keep the configured footprint so they can still be selected.
 
@@ -211,6 +211,10 @@ Racials select a separate Forever active-spell catalog via `addon.isForever`, in
 
 Consumables likewise select client-specific potion/Healthstone item families; ordinary potion and custom-item cooldown spells come from `C_Item.GetItemSpell`, not Retail spell constants. Healthstone shared-cooldown mappings are per item. Config reads the selected `CONSUMABLE_IDS` for its order list and does not assign Midnight rank badges to Forever entries.
 
+`frames.consumables.strongestOnly` is opt-in. Select eligible carried ranks per family without dropping weaker IDs from the saved order. Keep different combat effects separate. Retail uses potency and favors fleeting on ties; quality badges use catalog ranks, not index parity (compare [Silvermoon](https://www.wowhead.com/item=241304) and [Concentrated Silvermoon](https://www.wowhead.com/item=271884)). Forever healing and mana use required level then item level as a proxy for strength, with catalog tie breaks. Keep explicit custom items outside ranking. Reject built-in IDs in Add and remove legacy overlaps on initialization so category toggles and shared cooldowns remain authoritative.
+
+Retail [ordinary Healthstone](https://warcraft.wiki.gg/wiki/Healthstone#Notes_and_trivia) use (`5512`, spell `6262`) locks the item until combat ends. Dim it immediately on a nonsecret successful player cast or a disabled item cooldown timer. Clear the lock on combat exit and refresh the real spell duration; never simulate an elapsed timer. Do not apply this lock to Demonic Healthstone or Forever. Retail 12.1.5.70448: [cast event and secrecy](https://github.com/Gethe/wow-ui-source/blob/b9be9379719047977fca4dba1bb1d9988e8840b3/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L4700) and [item timer flag](https://github.com/Gethe/wow-ui-source/blob/b9be9379719047977fca4dba1bb1d9988e8840b3/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua#L415).
+
 `frames.consumables.showFood` and `showWater` default false. The existing bag scan combines character-bag stacks, then identifies food/drink by consumable subclass and effect spell IDs/localized canonical spell-name identity (never English tooltip parsing). Forever's Nutritious Food effects are eligible food, including their localized name family. Explicit hybrid effects are handled separately; the hybrid `65422` is named Food and must not be used as a hybrid name reference, because ordinary health-only food has that same localized name. Eligibility uses `C_PlayerInfo.CanUseItem` and the required level, not `C_Item.IsUsableItem`: temporary action usability must not hide inventory food/water at full health/mana or during combat. `foodWaterPreference` defaults `"itemLevel"`: required level, item level, then lowest item ID. `"quantity"` instead compares summed bag count after required level, with item level and item ID as subsequent tie-breakers. At most one food and one water selection are appended after configured items, with duplicate IDs suppressed, including hybrids/custom overlap. Selected counts include one and respect the stack-count toggle. Missing food/water never creates fallback icons.
 
 `preferMageFood` defaults false. When enabled, eligible conjured candidates sort ahead of non-conjured candidates before required level and the existing same-level preference. Identify conjured status only for eligible candidates and only while enabled: scan `C_TooltipInfo.GetItemByID(itemID).lines` for an exact `leftText == ITEM_CONJURED` match, using Blizzard's localized marker rather than English item-name matching or a fixed rank catalog. Missing tooltip data grants no priority and does not remove the candidate from ordinary ranking. This is item-ID metadata, not a live aura scan. Eligibility and buff-food exclusion run first; ordinary fallback, stack totals, and hybrid de-duplication remain unchanged.
@@ -223,7 +227,7 @@ Consumables likewise select client-specific potion/Healthstone item families; or
 
 `frames.consumables.clickableFoodWater` defaults false. `FoodActions.lua`, loaded immediately after consumables in both TOCs, reuses at most two ordinary child overlays with Blizzard's `InsecureActionButtonTemplate`. Its native handler refuses combat dispatch; display frames remain unprotected and can still relayout in combat. Left-button release uses the selected item through native `type1 = "item"`/`item1` attributes, never a direct protected item-use call. Creation waits until outside combat. Disable, depletion, stale selection, and native Edit Mode clear click actions; the split and click options are independent.
 
-`FoodMacros.lua` owns the explicit **Create Smart Macro** action. It creates `MQOL Food` and `MQOL Water` with `CreateMacro(..., nil)` in account/General slots, then enables `frames.consumables.smartFoodWaterMacros` (default false). Bag scans publish `selectedFood`/`selectedWater` before display de-duplication so both macros can target one hybrid, independent of click/split options. Macro bodies have an ownership marker, `#showtooltip`, and `/use [nocombat] item:ID`; no selection means no use command. Only owned account macros are edited, only outside combat, only when the body changes. Resolve indices after creation because account ordering can change. Preflight both name conflicts and required free slots; preserve character macros and unrelated General macros. Automatic updates never recreate deleted/renamed entries. See [CreateMacro](https://warcraft.wiki.gg/wiki/API_CreateMacro) and [EditMacro](https://warcraft.wiki.gg/wiki/API_EditMacro).
+`FoodMacros.lua` owns **Create Food & Water Macros**, available with Food or Water tracking enabled. It creates `MQOL Food` and `MQOL Water` with `CreateMacro(..., nil)` in account/General slots, then enables `frames.consumables.smartFoodWaterMacros` (default false). Bag scans publish `selectedFood`/`selectedWater` before display de-duplication so both macros can target one hybrid, independent of click/split options. Macro bodies have an ownership marker, `#showtooltip`, and `/use [nocombat] item:ID`; no selection means no use command. Only owned account macros are edited, only outside combat, only when the body changes. Resolve indices after creation because account ordering can change. Preflight both name conflicts and required free slots; preserve character macros and unrelated General macros. Automatic updates never recreate deleted/renamed entries. See [CreateMacro](https://warcraft.wiki.gg/wiki/API_CreateMacro) and [EditMacro](https://warcraft.wiki.gg/wiki/API_EditMacro).
 
 Consumables owns combat-exit refresh for both extensions, including cold combat reloads. It shares the pending next-frame bag scan, then updates actions and macros once from the same selection. If the tracker or section was disabled in combat, only the deferred macro clear runs on exit; it does not scan bags or restore actions.
 
@@ -288,24 +292,17 @@ No inn catalog, tooltip-English parsing, periodic scan, or current-zone guess. P
 
 ## Settings Menus
 
-Every page uses `Settings.RegisterVerticalLayoutCategory` / `Settings.RegisterVerticalLayoutSubcategory` and Blizzard's native list initializers. Flat section headers replace custom cards and nested configuration buttons. Other Addon Tweaks uses the native category list's recursive expansion, not a custom collapsible content block. Both supported Mainline-family clients provide the required APIs.
+Every page uses `Settings.RegisterVerticalLayoutCategory` / `Settings.RegisterVerticalLayoutSubcategory` and native list initializers. Combat Tracker and Integrations use native recursive expansion. `/mqol` opens General directly.
 
-- **Parent** — "MathWro QOL": version, navigation guidance, and Open General action.
-  - **General** — Game Menu scale/drag/reset, CDM button and slash commands, Auction House filters and totals, and Retail-only Folio enablement.
-  - **Small Tweaks** — Hearthstone destination-zone toggle and bind-once guidance.
-  - **Combat Logging** — instance-type choices and maximum-level restriction; edits save without overriding manual logging state.
-  - **CVars and Settings** — camera distance and opt-in Spell Queue Window enforcement.
-  - **Combat Tracker** — Racials, Trinkets, Consumables, Item Display Order, and Masque sections. Native selected-item editor with move/add/remove/reset actions; native dialogs accept custom IDs and trinket exclusions.
-  - **External Tracker** — selected-spell enable/mode/sound controls, preview, and independent External/Bloodlust enablement and position resets.
-  - **Other Addon Tweaks** — native collapsible group with navigation buttons.
-    - **ElvUI** — shared Vehicle Bar preferences and a selected-buff editor with native color, frame, spec, and custom-ID controls.
-    - **EllesmereUI** — shared Vehicle Bar preferences, native Raid Frames guidance, and independent Unlock Mode Nudge enablement.
-    - **Cooldown Manager Tweaks** — CMC Masque viewers and Retail-only Heroic Strike placement/glow; formerly CDM Plugins.
-    - **PallyPower** — Forever-only category for opt-in assigned-blessing auto-hide; provider-dependent controls remain disabled without a Paladin and PallyPower.
-  - **Edit Mode** — native nudge enablement and appearance-control guidance.
-  - **Debug** — provider-gated Buff Health Color and Vehicle Bar actions.
-
-`/mqol` opens General via `Settings.OpenToCategory`. Tracker appearance and position remain owned by Edit Mode as described in [Edit Mode settings](EDIT_MODE_SETTINGS.md); existing layout/merge/growth controls remain in the main menu. Folio's save/apply/clear controls remain attached to Omnium Folio, not duplicated in Settings.
+- **MathWro QOL** — version, navigation guidance and Open General.
+  - **General** — Escape menu, independent CDM button and shortcuts, auctions, Hearthstone, Blizzard positioning arrows and Retail Folio enablement. Save/Apply/Clear stay on Omnium Folio.
+  - **Gameplay** — camera distance and Spell Queue Window.
+  - **Combat Logging** — instance types and maximum-level restriction.
+  - **Combat Tracker** — sections, merging, desaturation, racial and trinket filters, position recovery and Masque. [Edit Mode](EDIT_MODE_SETTINGS.md) owns layout, position, size and text.
+    - **Consumables** — categories, rank filtering, food, water, macros, custom items and order.
+  - **Buff Trackers** (Retail) / **External Tracker** (Forever) — spell status and alert settings, previews and recovery. Bloodlust is independent and Retail-only.
+  - **Integrations** — ElvUI and EllesmereUI share Vehicle Bar preferences. ElvUI owns buff colors; EllesmereUI owns Unlock Mode nudging. Cooldown Manager includes Masque and Retail Heroic Strike. PallyPower appears only on Forever.
+  - **Troubleshooting** — buff and vehicle diagnostics and taint capture guidance.
 
 ### Shared Native Controls
 
