@@ -315,7 +315,7 @@ Every page uses `Settings.RegisterVerticalLayoutCategory` / `Settings.RegisterVe
 | `UI.Checkbox`, `UI.Slider`, `UI.Dropdown`, `UI.Color` | Namespaced proxy settings backed by existing DB getters/setters |
 | `UI.Button` | Native action row with a guarded callback |
 | `UI.Input` | Native StaticPopup edit dialog; `apply(text)` returns `false, message` to retain invalid input or `true` to accept |
-| `UI.Refresh` | Coalesced next-frame redraw of the currently visible category only |
+| `UI.Refresh` | Coalesced next-frame redraw of the active layout only; wait for an open dropdown to close, then preserve the list offset |
 
 Control configuration:
 
@@ -328,6 +328,7 @@ Control configuration:
 - Callable profile defaults must be resolved to scalar metadata before `Settings.RegisterProxySetting`. Native `ProxySettingMixin:Init` directly invokes callable defaults during type validation, before shared registry insertion, without a secure-call boundary. `Config/Native.lua` installs the dynamic `GetDefaultValueDerived` only on that addon's already-registered setting instance; no shared Blizzard mixin or registry entry is rewritten. Native Defaults isolates each `SetValueToDefault` call, so selected-profile resets remain dynamic without exposing startup validation to addon callbacks.
 - Native colors use opaque ARGB strings at the Settings boundary; saved colors remain `{ r, g, b }`.
 - Dropdown options are fresh functions, with `customOptionHandler` enabling native scrolling. Never regenerate or retain a pooled native dropdown while its menu is open.
+- For same-page changes, `RepairDisplay` updates conditional rows and `ScrollBox:Rebuild(ScrollBoxConstants.RetainScrollPosition)` refreshes existing controls. `DisplayCategory` resets scroll. Checked [Retail 12.1.5.70448](https://github.com/Gethe/wow-ui-source/blob/b9be9379719047977fca4dba1bb1d9988e8840b3/Interface/AddOns/Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua#L703-L737) and [Forever 1.60.1.71037](https://github.com/Gethe/wow-ui-source/blob/734f065329cff4992835b01a84f210a297db91b6/Interface/AddOns/Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua#L703-L737).
 - `Config/Widgets.xml` defines the standalone note row with its own prefixed mixin. Do not modify Blizzard mixins or manually skin native list rows.
 
 The private backdrop and dropdown helpers in `Config/FolioEquipmentSets.lua` serve only the attached Folio footer. Its dropdown closes before regeneration to release live scroll rows. The footer is not a Settings page.

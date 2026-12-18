@@ -34,9 +34,14 @@ function UI.Refresh(page)
     page.pending = true
     C_Timer.After(0, function()
         page.pending = nil
-        if SettingsPanel and SettingsPanel:IsShown() and SettingsPanel:GetCurrentCategory() == page.category then
-            SettingsPanel:DisplayCategory(page.category)
+        if not SettingsPanel or not SettingsPanel:IsShown() or SettingsPanel:GetCurrentLayout() ~= page.layout then return end
+        if page.menuOpen then
+            page.refreshOnClose = true
+            return
         end
+        -- DisplayCategory replaces the data provider and scrolls to the top.
+        SettingsPanel:RepairDisplay()
+        SettingsPanel:GetSettingsList().ScrollBox:Rebuild(ScrollBoxConstants.RetainScrollPosition)
     end)
 end
 
@@ -140,6 +145,14 @@ function UI.Dropdown(page, id, label, default, get, set, entries, config)
     end
     local row = Settings.CreateDropdown(page.category, setting, options, config and config.tooltip)
     row.customOptionHandler = scrollMenu
+    row.OnShow = function() page.menuOpen = true end
+    row.OnHide = function()
+        page.menuOpen = nil
+        if page.refreshOnClose then
+            page.refreshOnClose = nil
+            UI.Refresh(page)
+        end
+    end
     return finish(row, setting, config)
 end
 

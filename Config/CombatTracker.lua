@@ -31,12 +31,13 @@ end
 function UI.BuildCombatTracker(parentCategory)
     local main = UI.Page(parentCategory, "Combat Tracker")
     local page = UI.Page(main.category, "Consumables")
+    local selectedItem = 0
     local itemInfo = CreateFrame("Frame")
     itemInfo:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-    itemInfo:SetScript("OnEvent", function()
-        if SettingsPanel:IsShown() and SettingsPanel:GetCurrentCategory() == page.category then UI.Refresh(page) end
+    itemInfo:SetScript("OnEvent", function(_, _, itemID, success)
+        -- Other item labels are generated when the dropdown opens.
+        if success and itemID == selectedItem then UI.Refresh(page) end
     end)
-    local selectedItem = 0
     local tracker = addon.combatTracker
     local macroStatus = "Creates two account-wide General macros. Each follows this character's selection and has no action when that type is off or missing."
 
@@ -478,17 +479,13 @@ function UI.BuildCombatTracker(parentCategory)
 
     UI.Dropdown(page, frameID("consumables", "selectedItem"), "Selected item", nil,
         selectedValue,
-        function(value)
-            selectedItem = tonumber(value) or 0
-            UI.Refresh(page)
-        end,
+        function(value) selectedItem = tonumber(value) or 0 end,
         itemOptions,
         {
             variableType = "number",
             enabled = orderAvailable,
             guard = orderAvailable,
             watch = frameWatch("consumables"),
-            events = { "GET_ITEM_INFO_RECEIVED" },
             refresh = true,
         })
 

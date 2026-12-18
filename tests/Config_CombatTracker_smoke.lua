@@ -31,8 +31,28 @@ for _, interface in ipairs({ 120100, 16001 }) do
     assert(H.popup and not frame.customItems[section.CONSUMABLE_IDS.healthstone[1]],
         "catalog items cannot become unremovable custom entries")
     H.cancelInput()
+    H.scrollOffset = 320
     H.set("combatTracker_frames_consumables_selectedItem", healingID)
+    assert(H.scrollOffset == 320 and H.button("Move Up").enabled,
+        "selecting an item must update the editor without jumping to the top")
+    local redraws = H.redraws
+    H.fire("GET_ITEM_INFO_RECEIVED", 900009, true)
+    H.flush()
+    assert(H.redraws == redraws, "unrelated item loads must not interrupt the editor")
+    local dropdown = H.setting("combatTracker_frames_consumables_selectedItem").row
+    if dropdown.OnShow then dropdown.OnShow() end
+    H.items[healingID] = { name = "Healing Potion" }
+    H.fire("GET_ITEM_INFO_RECEIVED", healingID, true)
+    H.flush()
+    assert(H.redraws == redraws, "item data must not rebuild a dropdown while the player scrolls it")
+    if dropdown.OnHide then dropdown.OnHide() end
+    H.scrollOffset = 405
+    H.flush()
+    assert(H.scrollOffset == 405 and H.redraws == redraws + 1,
+        "loading the selected item must respect scrolling since the event")
     H.click("Move Up")
+    assert(H.scrollOffset == 405 and not H.button("Move Up").enabled,
+        "moving an item must update the buttons in place")
     assert(frame.itemOrder[1] == healingID and frame.itemOrder[2] == 900001 and frame.itemOrder[3] == combatID)
     H.click("Move Down")
     assert(frame.itemOrder[1] == 900001 and frame.itemOrder[2] == healingID)
@@ -64,7 +84,10 @@ for _, interface in ipairs({ 120100, 16001 }) do
     assert(not H.setting(preference).row.shown and not H.button("Create Food & Water Macros").shown)
     H.set(preference, "quantity")
     assert(frame.foodWaterPreference == "itemLevel", "hidden preferences must reject writes")
+    H.scrollOffset = 125
     H.set(food, true)
+    assert(H.scrollOffset == 125 and H.setting(preference).row.shown,
+        "revealing dependent settings must not reset scroll position")
     H.set(preference, "quantity")
     H.set(food, false)
     assert(not H.setting(preference).row.shown)
@@ -148,7 +171,10 @@ for _, interface in ipairs({ 120100, 16001 }) do
     end
     H.inCombat = true
     H.fire("PLAYER_REGEN_DISABLED")
+    H.scrollOffset = 170
     H.flush()
+    assert(H.scrollOffset == 170 and not H.button("Create Food & Water Macros").enabled,
+        "combat updates must lock controls without interrupting scrolling")
     H.set("combatTracker_frames_consumables_clickableFoodWater", true)
     H.set("combatTracker_frames_foodWater_enabled", true)
     H.button("Create Food & Water Macros").data.buttonClick()
