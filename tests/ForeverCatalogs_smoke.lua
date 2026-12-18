@@ -139,7 +139,14 @@ local function assertRacial(race, spellID)
         "Forever " .. race .. " must render its verified racial")
 end
 
+CT.racials:Initialize()
+for _, entry in ipairs(CT.racials._allRacialNames) do
+    assert(entry.name ~= "Skysight", "Alliance Skyborne must not see the Horde passive in settings")
+end
 assertRacial("Skyborne", 1259705)
+knownSpells[1259686] = true
+CT.racials:RebuildIcons()
+assert(#CT.racials:GetIcons() == 1, "knowing Skysight must not add a passive cooldown icon")
 assertRacial("Human", 1259718)
 assertRacial("NightElf", 20580)
 assertRacial("Troll", 20554)

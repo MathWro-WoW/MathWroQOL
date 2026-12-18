@@ -94,7 +94,6 @@ local FOREVER_RACIAL_DATA = {
     },
     ["Skyborne"] = {
         { spellID=1259705, name="Read Ley Line" },
-        { spellID=1259686, name="Skysight" },
         { spellID=1259416, name="Walk on Air" },
     },
 }
