@@ -41,11 +41,11 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set("gameMenu_moveable", true)
     H.click("Reset Position")
     assert(resets == 1, "position reset must reach the game menu")
-    H.set("cdmButton_slashCM", false)
-    assert(addon.db.cdmButton.slashCM, "a disabled shortcut control must not overwrite saved preferences")
-    H.set("cdmButton_enabled", true)
     local applied = #H.notified
     H.set("cdmButton_slashCM", false)
+    H.set("cdmButton_slashWA", true)
+    assert(addon.db.cdmButton.slashWA and not addon.db.cdmButton.enabled,
+        "players may enable a shortcut without adding an Escape menu button")
     assert(not addon.db.cdmButton.slashCM and #H.notified == applied,
         "shortcut selection must save without reapplying the button")
     H.set("auctionFilter_usableOnly", true)

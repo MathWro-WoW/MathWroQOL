@@ -26,6 +26,7 @@ Config\Widgets.xml
 Config\Simple.lua
 Config\CombatTracker.lua
 Config\ExternalTracker.lua
+Config\BuffHealthColor.lua
 Config\Integrations.lua
 Config\FolioEquipmentSets.lua
 Config.lua

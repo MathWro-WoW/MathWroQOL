@@ -21,6 +21,9 @@ assert(not addon.db.vehicleBar.bars[1] and not H.get("vehicleBar_bars_1_elvui"),
 H.set("buffHealthColor_enabled", true)
 H.set("buffHealthColor_selectedBuff", "prayerOfMending")
 H.set("buffHealthColor_buffs_specs_257", false)
+H.fire("ADDON_LOADED", "MathWroQOL")
+assert(addon.db.vehicleBar.bars[1] == false and addon.db.buffHealthColor.buffs.prayerOfMending.specs[257] == false,
+    "merging defaults on reload must not re-enable Bar 1 or Holy")
 H.set("buffHealthColor_selectedBuff", "atonement")
 H.set("buffHealthColor_selectedBuff", "prayerOfMending")
 assert(not addon.db.buffHealthColor.buffs.prayerOfMending.specs[257]
@@ -102,10 +105,25 @@ for _, interface in ipairs({ 120100, 16001 }) do
     UI = addon.SettingsUI
     if interface == 16001 then addon.db.bloodlustTracker.enabled = true end
     local first, second = addon.externalTracker.spells[1].spellID, addon.externalTracker.spells[2].spellID
+    local external, lust = addon.db.externalTracker, addon.db.bloodlustTracker
+    external.point, external.x, external.y = "TOPLEFT", 87, -32
+    lust.point, lust.x, lust.y = "BOTTOM", -21, 47
+    external.spells[interface == 16001 and 33206 or 6346] = { enabled = true, mode = "icon" }
     saved = H.snapshot(addon.db)
     local page = UI.BuildExternalTracker({})
     H.open(page)
     assert(H.snapshot(addon.db) == saved and #H.notified == 0)
+    local function noteAfter(id)
+        local control = H.setting(id).row
+        for index, row in ipairs(page.layout.rows) do
+            if row == control then return page.layout.rows[index + 1].displayedText end
+        end
+    end
+    local function tracked() return noteAfter("externalTracker_enabled") end
+    local function soundNote() return noteAfter("externalTracker_spell_sound") end
+    assert(page.category:GetName() == (interface == 16001 and "External Tracker" or "Buff Trackers"))
+    assert(tracked():find("Enable External Tracker") and not H.setting("externalTracker_spell").row.enabled,
+        "an inactive tracker must explain how to unlock the spell editor")
     if interface == 120100 then
         H.set("bloodlustTracker_enabled", true)
         assert(addon.db.bloodlustTracker.enabled and not addon.db.externalTracker.enabled)
@@ -118,10 +136,24 @@ for _, interface in ipairs({ 120100, 16001 }) do
         end
     end
     H.set("externalTracker_enabled", true)
+    assert(tracked():find("No spells") and tracked():find("Track selected spell"),
+        "unsupported saved spells must not hide first-use guidance for this client")
+    H.click("Reset External Position")
+    assert(external.point == "CENTER" and external.x == 0 and external.y == 150
+        and lust.point == "BOTTOM" and lust.x == -21 and lust.y == 47 and H.notified[#H.notified] == "externalTracker",
+        "recovery must restore only the external anchor and apply the change")
     H.set("externalTracker_spell_mode", "both")
     assert(not addon.db.externalTracker.spells[first], "disabled spells must not gain settings from rejected writes")
     H.set("externalTracker_spell_enabled", true)
+    assert(tracked():find("1 spell tracked") and H.options("externalTracker_spell")[1].label:find("Icon"))
+    H.set("externalTracker_spell_mode", "sound")
+    assert(H.options("externalTracker_spell")[1].label:find("Sound") and soundNote():find("No alert")
+        and soundNote():find("LibSharedMedia") and not H.setting("externalTracker_spell_sound").row.enabled,
+        "sound-only without a library must explain both the silent result and the missing dependency")
     H.set("externalTracker_spell_mode", "both")
+    local spells = H.options("externalTracker_spell")
+    assert(spells[1].label:find("Icon + sound", 1, true) and spells[2].label:find("Off"),
+        "the spell menu must distinguish combined output from an unconfigured spell")
     local notifications = #H.notified
     H.set("externalTracker_spell", second)
     H.setting("externalTracker_spell"):SetValueToDefault()
@@ -130,6 +162,8 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set("externalTracker_spell_enabled", true)
     assert(H.get("externalTracker_spell_mode") == "icon" and addon.db.externalTracker.spells[first].mode == "both")
     H.set("externalTracker_spell", first)
+    assert(tracked():find("2 spells tracked"), "the count must include enabled catalog spells only")
+    H.set("externalTracker_spell_mode", "sound")
     local names, files = { "None" }, { None = 1 }
     for index = 1, 40 do
         local name = string.format("Sound %02d", index)
@@ -141,7 +175,10 @@ for _, interface in ipairs({ 120100, 16001 }) do
     }
     H.fire("ADDON_LOADED", "SoundPack")
     H.flush()
+    assert(soundNote():find("No alert") and soundNote():find("Output") and not H.button("Preview Sound").enabled,
+        "Sound only with None must warn that there is no alert and offer another output")
     H.set("externalTracker_spell_sound", "Sound 40")
+    assert(not soundNote():find("No alert"), "choosing a playable sound must clear the warning")
     H.click("Preview Sound")
     assert(H.played.file == 140 and H.played.channel == "Master")
     table.insert(names, 2, "AirHorn")
@@ -156,18 +193,28 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.flush()
     local options = H.options("externalTracker_spell_sound")
     assert(options[#options].value == "AirHorn" and options[#options].label:find("unavailable", 1, true))
+    assert(soundNote():find("No alert") and soundNote():find("unavailable") and not H.button("Preview Sound").enabled,
+        "a missing saved sound leaves Sound only with no alert")
+    H.set("externalTracker_spell_mode", "both")
+    assert(not soundNote():find("No alert") and soundNote():find("unavailable"),
+        "combined output still has a working icon when the sound is unavailable")
     H.played = nil
     H.click("Preview Sound")
     assert(not H.played and addon.db.externalTracker.spells[first].sound == "AirHorn", "missing packs must preserve the selection and never preview a replacement")
     H.set("externalTracker_spell_sound", "None")
     H.click("Preview Sound")
     assert(not H.played, "None must remain silent even when SharedMedia maps it to 1")
+    H.set("externalTracker_spell_enabled", false)
+    assert(tracked():find("1 spell tracked") and H.options("externalTracker_spell")[1].label:find("Off"))
+    H.set("externalTracker_spell", second)
+    H.set("externalTracker_spell_enabled", false)
+    assert(tracked():find("No spells"), "disabling the last spell must restore first-use guidance")
     H.set("externalTracker_enabled", false)
     if interface == 120100 then
-        addon.db.bloodlustTracker.x = 999
         H.click("Reset Bloodlust Position")
-        assert(addon.db.bloodlustTracker.enabled and addon.db.bloodlustTracker.x == 0,
-            "Bloodlust must remain independently usable with externals disabled")
+        assert(lust.enabled and lust.point == "CENTER" and lust.x == 0 and lust.y == 90
+            and external.y == 150 and H.notified[#H.notified] == "bloodlustTracker",
+            "Bloodlust recovery must remain independent with externals disabled")
         H.inCombat = true
         H.fire("PLAYER_REGEN_DISABLED")
         H.set("bloodlustTracker_enabled", false)

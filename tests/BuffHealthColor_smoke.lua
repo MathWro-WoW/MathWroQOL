@@ -1,6 +1,9 @@
 -- Developer-only smoke test for the 12.1 AuraContainer migration.
 -- This file is outside MathWroQOL.toc and is never loaded by the addon.
 
+local H = dofile("tests/SettingsHarness.lua")
+local addon = H.load(120100, "Config/Integrations.lua")
+addon.db.buffHealthColor.enabled = true
 local containers = {}
 local auraContainerLoaded = false
 
@@ -162,12 +165,9 @@ function UnitExists(unit)
     return unit == "party1"
 end
 
-function GetSpecialization()
-    return 1
-end
-
+local currentSpec = 256
 function GetSpecializationInfo()
-    return 256
+    return currentSpec
 end
 
 function hooksecurefunc() end
@@ -182,17 +182,8 @@ local unitFrames = { GetModule = function(_, name)
 end }
 ElvUI = { [1] = unitFrames }
 
-local addon = {
-    db = { buffHealthColor = { enabled = true, buffs = {}, customOrder = {} } },
-}
-
-function addon:RegisterFeature(feature)
-    self.feature = feature
-end
-
 assert(loadfile("Features/BuffHealthColor.lua"))("MathWroQOL", addon)
-assert(addon.feature, "BuffHealthColor did not register")
-addon.feature:Initialize()
+H.fire("PLAYER_LOGIN")
 
 assert(#containers == 1, "expected one AuraContainer")
 local container = containers[1]
@@ -207,7 +198,7 @@ assert(texture.target == fillTexture, "tint must follow the health-bar fill text
 assert(texture.color[1] == 0.95 and texture.color[2] == 0.72 and texture.color[3] == 0.22, "default color mismatch")
 
 addon.db.buffHealthColor.buffs.atonement.color = { r = 0.1, g = 0.2, b = 0.3 }
-addon.feature:Apply()
+addon:NotifyFeature("buffHealthColor")
 assert(#containers == 1, "settings update should reuse the container")
 assert(texture.color[1] == 0.1 and texture.color[2] == 0.2 and texture.color[3] == 0.3, "color update missing")
 
@@ -221,17 +212,17 @@ addon.db.buffHealthColor.buffs.custom = {
     specs = {},
 }
 addon.db.buffHealthColor.customOrder = { "custom" }
-addon.feature:Apply()
+addon:NotifyFeature("buffHealthColor")
 assert(#container.slots == 2, "added profile should create a second AuraSlot")
 assert(container.candidates.buff2.includeSpellIDs[12345] == true, "custom spell-ID filter missing")
 
 addon.db.buffHealthColor.buffs.custom.enabled = false
-addon.feature:Apply()
+addon:NotifyFeature("buffHealthColor")
 assert(next(container.candidates.buff2.includeSpellIDs) == nil, "retired AuraSlot must clear its spell filter")
 assert(container.slots[2].button.texture.color[4] == 0, "retired AuraSlot tint must be transparent")
 
 addon.db.buffHealthColor.buffs.custom.enabled = true
-addon.feature:Apply()
+addon:NotifyFeature("buffHealthColor")
 local reactivatedColor = container.slots[2].button.texture.color
 assert(container.enabled and container.candidates.buff1.includeSpellIDs[194384],
     "the other buff should stay active throughout profile reuse")
@@ -241,11 +232,33 @@ assert(reactivatedColor[1] == 0.4 and reactivatedColor[2] == 0.5
     "reactivating the same profile color must restore an opaque tint")
 
 addon.db.buffHealthColor.enabled = false
-addon.feature:Apply()
+addon:NotifyFeature("buffHealthColor")
 assert(container.enabled == false, "disabled feature must disable its container")
 
 addon.db.buffHealthColor.enabled = true
-addon.feature:Apply()
+addon:NotifyFeature("buffHealthColor")
 assert(#containers == 1 and container.enabled == true, "re-enable should reuse the container")
+
+local buffs = addon.db.buffHealthColor.buffs
+buffs.custom.enabled = false
+H.open(addon.SettingsUI.BuildIntegrations({}, "elvui"))
+H.set("buffHealthColor_selectedBuff", "prayerOfMending")
+H.set("buffHealthColor_buffs_enabled", true)
+H.set("buffHealthColor_buffs_specs_257", false)
+H.set("buffHealthColor_buffs_specs_256", true)
+H.fire("ADDON_LOADED", "MathWroQOL")
+H.flush()
+currentSpec = 257
+addon:NotifyFeature("buffHealthColor")
+assert(not container.enabled, "Holy must stay excluded on reload even when Prayer of Mending is enabled")
+currentSpec = 256
+addon:NotifyFeature("buffHealthColor")
+assert(container.enabled and container.candidates.buff2.includeSpellIDs[41635],
+    "Prayer of Mending should still be active on Discipline")
+buffs.prayerOfMending.specs[105] = true
+buffs.prayerOfMending.validSpecs[105] = true
+currentSpec = 105
+addon:NotifyFeature("buffHealthColor")
+assert(not container.enabled, "stale saved spec metadata must not expand the built-in specialization filter")
 
 print("BuffHealthColor AuraContainer smoke test: PASS")

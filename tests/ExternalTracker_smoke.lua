@@ -14,10 +14,14 @@ function editMode:RegisterCallback(event, callback)
     table.insert(self.callbacks[event], callback)
 end
 function editMode:IsInEditMode() return self.editing end
-function editMode:AddFrame(frame, callback)
+function editMode:AddFrame(frame, callback, default)
     self.anchor, self.move = frame, callback
     self.moves[frame] = callback
-    self.frameSelections[frame] = { ShowHighlighted = function() end }
+    self.frameSelections[frame] = { ShowHighlighted = function() end, default = default }
+end
+function editMode:ResetPosition(frame)
+    local pos = self.frameSelections[frame].default
+    self.moves[frame](frame, "Test layout", pos.point, pos.x, pos.y)
 end
 function editMode:AddFrameSettings(frame, settings)
     self.settings = {}
@@ -56,7 +60,7 @@ C_UnitAuras = {
 }
 C_Timer = { After = function(_, callback) callback() end }
 local methods = {}
-for _, name in ipairs({ "SetSize", "SetPoint", "ClearAllPoints", "SetFrameStrata", "SetFrameLevel",
+for _, name in ipairs({ "SetSize", "ClearAllPoints", "SetFrameStrata", "SetFrameLevel",
     "SetClampedToScreen", "SetAllPoints", "SetTexCoord", "SetTexture", "SetHideCountdownNumbers",
     "SetDrawEdge", "SetReverse", "SetDrawSwipe", "SetFont", "SetJustifyH", "SetText",
     "SetMouseMotionEnabled", "SetMouseClickEnabled", "EnableMouse", "RegisterForDrag", "SetMovable",
@@ -107,7 +111,10 @@ function methods:Show() self.shown = true end
 function methods:Hide() self.shown = false end
 function methods:SetShown(value) self.shown = value end
 function methods:GetFrameLevel() return 1 end
-function methods:GetPoint() return "CENTER", UIParent, "CENTER", 0, 150 end
+function methods:SetPoint(point, relativeTo, relativePoint, x, y)
+    assert(not self.restricted, "secret aura button repositioned")
+    self.point, self.x, self.y = point, x, y
+end
 function methods:CreateTexture()
     local texture = setmetatable({ parent = self }, { __index = methods })
     self.textures = self.textures or {}
@@ -174,11 +181,11 @@ local function soundFor(spellID)
     return result
 end
 local addon = { db = { externalTracker = {
-    enabled = false, point = "CENTER", x = 0, y = 150, iconSize = 40,
+    enabled = false, point = "TOP", x = 125, y = -79, iconSize = 40,
     spells = { [33206] = { enabled = true, mode = "both", sound = "Bell" } },
 } } }
 addon.db.bloodlustTracker = {
-    enabled = false, point = "CENTER", x = 0, y = 90, iconSize = 40, iconZoom = 8, glowType = "none",
+    enabled = false, point = "RIGHT", x = -230, y = 35, iconSize = 40, iconZoom = 8, glowType = "none",
 }
 SlashCmdList = {}
 function GetBuildInfo() return "12.1.0", "70000", "", 120100 end
@@ -198,6 +205,8 @@ db.enabled = true
 db.spells[33206].enabled = false
 tracker:Apply()
 assert(not loaded and #containers == 0 and not next(sounds), "master enable alone must not opt into spells")
+local anchor = editMode.anchor
+assert(anchor.point == "TOP" and anchor.x == 125 and anchor.y == -79, "initial placement must use the saved external position")
 db.spells[33206].enabled = true
 tracker:Apply()
 assert(hasIcon(33206) and soundFor(33206).soundFileName == media.Bell, "both mode must show duration and register sound")
@@ -229,6 +238,10 @@ assert(soundFor(33206).soundFileID == 123456 and not soundFor(33206).soundFileNa
 db.spells[33206].sound = "Missing"
 tracker:Apply()
 assert(not soundFor(33206), "missing sound must not retain an old alert or substitute another sound")
+db.spells[33206].sound = "None"
+media.None = 1
+tracker:Apply()
+assert(not hasIcon(33206) and not soundFor(33206), "Sound only with None must produce neither output")
 db.spells[33206].sound = "Bell"
 db.spells[33206].mode = "both"
 mediaAvailable = false
@@ -290,6 +303,9 @@ assert(not example.textures[2].animation:IsPlaying(), "leaving Edit Mode must st
 assert(not hasIcon(10060), "preview must not enable Power Infusion tracking")
 toggleEditMode(true)
 assert(example:IsShown() and example.textures[2].animation:IsPlaying(), "reentering Edit Mode must restore the styled preview")
+editMode:ResetPosition(anchor)
+assert(db.point == "CENTER" and db.x == 0 and db.y == 150 and anchor.point == "CENTER" and anchor.x == 0
+    and anchor.y == 150 and db.iconSize == 64, "Reset Position must restore the original external anchor, not its saved coordinates or appearance")
 editMode.move(nil, nil, "TOPLEFT", 100, -200)
 assert(db.point == "TOPLEFT" and db.x == 100 and db.y == -200, "moving the preview must save its position")
 inCombat = true
@@ -377,6 +393,11 @@ local lustPreview = _G.MathWroQOL_BloodlustTrackerPreview
 assert(lustPreview and lustPreview:IsShown() and example:IsShown(), "each tracker needs its own Edit Mode preview")
 assert(lustPreview.textures[1].texture == 2825, "bloodlust preview must use Bloodlust, not Power Infusion")
 local lustAnchor = _G.MathWroQOL_BloodlustTracker
+assert(lustAnchor.point == "RIGHT" and lustAnchor.x == -230 and lustAnchor.y == 35,
+    "initial placement must use the saved Bloodlust position")
+editMode:ResetPosition(lustAnchor)
+assert(lustDb.point == "CENTER" and lustDb.x == 0 and lustDb.y == 90 and lustAnchor.point == "CENTER"
+    and lustAnchor.x == 0 and lustAnchor.y == 90 and db.x == 100, "Bloodlust reset must restore only its own original anchor")
 local lustSettings = editMode.settingsByFrame[lustAnchor]
 local previousSize, previousZoom, previousX = db.iconSize, db.iconZoom, db.x
 lustSettings["Icon size"].set("Test layout", 60, false)

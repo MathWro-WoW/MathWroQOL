@@ -97,8 +97,9 @@ function MathWroQOLSettingsTextMixin:Init(initializer)
     self.Text:SetText(type(text) == "function" and text() or text)
 end
 
-function UI.Text(page, text)
+function UI.Text(page, text, config)
     local row = Settings.CreateElementInitializer("MathWroQOLSettingsTextTemplate", { text = text })
+    configure(row, config)
     page.layout:AddInitializer(row)
     return row
 end

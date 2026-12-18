@@ -7,6 +7,42 @@ addon.features = {}
 local interfaceVersion = select(4, GetBuildInfo())
 addon.isForever = interfaceVersion >= 16000 and interfaceVersion < 17000
 
+addon.trackerDefaultPositions = {
+    externalTracker = { point = "CENTER", x = 0, y = 150 },
+    bloodlustTracker = { point = "CENTER", x = 0, y = 90 },
+}
+
+-- applyDefaults copies each nested table into SavedVariables, never the catalog itself.
+local buffProfiles = { order = {}, defaults = {} }
+addon.buffHealthColorProfiles = buffProfiles
+local buffFrames = {
+    player = false, target = false, party = true,
+    raid1 = true, raid2 = true, raid3 = true,
+}
+
+local function addBuff(key, label, spellID, color, specID, validSpecs)
+    local specs = { [specID] = true }
+    buffProfiles.order[#buffProfiles.order + 1] = key
+    buffProfiles.defaults[key] = {
+        enabled = key == "atonement",
+        label = label,
+        spellID = spellID,
+        color = color,
+        allSpecs = false,
+        specs = specs,
+        validSpecs = validSpecs or specs,
+        frames = buffFrames,
+    }
+end
+
+addBuff("atonement", "Atonement", 194384, { r = 0.95, g = 0.72, b = 0.22 }, 256)
+addBuff("lifebloom", "Lifebloom", 33763, { r = 0.20, g = 0.85, b = 0.25 }, 105)
+addBuff("prayerOfMending", "Prayer of Mending", 41635, { r = 0.95, g = 0.88, b = 0.42 },
+    257, { [256] = true, [257] = true })
+addBuff("riptide", "Riptide", 61295, { r = 0.16, g = 0.62, b = 0.95 }, 264)
+addBuff("beaconOfTheSavior", "Beacon of the Savior", 1244893, { r = 1.00, g = 0.78, b = 0.50 }, 65)
+addBuff("renewingMist", "Renewing Mist", 448430, { r = 0.35, g = 0.92, b = 0.70 }, 270)
+
 local defaults = {
     taintDiagnostics = {
         enabled = false,
@@ -28,111 +64,8 @@ local defaults = {
     },
     buffHealthColor = {
         enabled = false,
-        selectedBuff = "atonement",
-        buffs = {
-            atonement = {
-                enabled = true,
-                label = "Atonement",
-                spellID = 194384,
-                color = { r = 0.95, g = 0.72, b = 0.22 },
-                allSpecs = false,
-                specs = { [256] = true },
-                validSpecs = { [256] = true },
-                frames = {
-                    player = false,
-                    target = false,
-                    party  = true,
-                    raid1  = true,
-                    raid2  = true,
-                    raid3  = true,
-                },
-            },
-            lifebloom = {
-                enabled = false,
-                label = "Lifebloom",
-                spellID = 33763,
-                color = { r = 0.20, g = 0.85, b = 0.25 },
-                allSpecs = false,
-                specs = { [105] = true },
-                validSpecs = { [105] = true },
-                frames = {
-                    player = false,
-                    target = false,
-                    party  = true,
-                    raid1  = true,
-                    raid2  = true,
-                    raid3  = true,
-                },
-            },
-            prayerOfMending = {
-                enabled = false,
-                label = "Prayer of Mending",
-                spellID = 41635,
-                color = { r = 0.95, g = 0.88, b = 0.42 },
-                allSpecs = false,
-                specs = { [257] = true },
-                validSpecs = { [256] = true, [257] = true },
-                frames = {
-                    player = false,
-                    target = false,
-                    party  = true,
-                    raid1  = true,
-                    raid2  = true,
-                    raid3  = true,
-                },
-            },
-            riptide = {
-                enabled = false,
-                label = "Riptide",
-                spellID = 61295,
-                color = { r = 0.16, g = 0.62, b = 0.95 },
-                allSpecs = false,
-                specs = { [264] = true },
-                validSpecs = { [264] = true },
-                frames = {
-                    player = false,
-                    target = false,
-                    party  = true,
-                    raid1  = true,
-                    raid2  = true,
-                    raid3  = true,
-                },
-            },
-            beaconOfTheSavior = {
-                enabled = false,
-                label = "Beacon of the Savior",
-                spellID = 1244893,
-                color = { r = 1.00, g = 0.78, b = 0.50 },
-                allSpecs = false,
-                specs = { [65] = true },
-                validSpecs = { [65] = true },
-                frames = {
-                    player = false,
-                    target = false,
-                    party  = true,
-                    raid1  = true,
-                    raid2  = true,
-                    raid3  = true,
-                },
-            },
-            renewingMist = {
-                enabled = false,
-                label = "Renewing Mist",
-                spellID = 448430,
-                color = { r = 0.35, g = 0.92, b = 0.70 },
-                allSpecs = false,
-                specs = { [270] = true },
-                validSpecs = { [270] = true },
-                frames = {
-                    player = false,
-                    target = false,
-                    party  = true,
-                    raid1  = true,
-                    raid2  = true,
-                    raid3  = true,
-                },
-            },
-        },
+        selectedBuff = buffProfiles.order[1],
+        buffs = buffProfiles.defaults,
         customOrder = {},
     },
     cdmButton = {
@@ -185,7 +118,6 @@ local defaults = {
     },
     externalTracker = {
         enabled = false,
-        point = "CENTER", x = 0, y = 150,
         iconSize = 40,
         iconZoom = 8,
         glowType = "none",
@@ -196,7 +128,6 @@ local defaults = {
     },
     bloodlustTracker = {
         enabled = false,
-        point = "CENTER", x = 0, y = 90,
         iconSize = 40,
         iconZoom = 8,
         glowType = "none",
@@ -252,6 +183,7 @@ local defaults = {
                 mergeInto = nil,
                 enabled = true,
                 hideIfMissing = true,
+                strongestOnly = false,
                 showCombatPotions = true,
                 showHealingPotions = true,
                 showManaPotions = true,
@@ -308,6 +240,25 @@ local function applyDefaults(target, source)
             target[k] = v
         end
     end
+end
+
+for key, position in pairs(addon.trackerDefaultPositions) do
+    applyDefaults(defaults[key], position)
+end
+
+function buffProfiles.InitCustom(profile, key)
+    if profile.enabled == nil then profile.enabled = true end
+    if not profile.label then profile.label = "Spell " .. tostring(profile.spellID or key) end
+    if not profile.color then
+        profile.color = {}
+        applyDefaults(profile.color, buffProfiles.defaults.atonement.color)
+    end
+    if not profile.frames then
+        profile.frames = {}
+        applyDefaults(profile.frames, buffFrames)
+    end
+    if profile.allSpecs == nil then profile.allSpecs = true end
+    if not profile.specs then profile.specs = {} end
 end
 
 local frame = CreateFrame("Frame")

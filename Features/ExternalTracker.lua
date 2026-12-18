@@ -119,7 +119,7 @@ local function registerTracker(Tracker, title, previewSpellID)
                 current.x = math.floor(x + 0.5)
                 current.y = math.floor(y + 0.5)
                 Tracker:Apply()
-            end, { point = db.point, x = db.x, y = db.y }, "MathWroQOL - " .. title)
+            end, addon.trackerDefaultPositions[Tracker.name], "MathWroQOL - " .. title)
             editMode:AddFrameSettings(anchor, {
                 {
                     kind = editMode.SettingType.Slider, name = "Icon size", default = 40,

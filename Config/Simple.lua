@@ -32,22 +32,35 @@ function UI.BuildGeneral(parent)
     toggle(page, "cdmButton", "enabled", "Show Game Menu button", {
         tooltip = "Add an Escape menu button that opens your Cooldown Manager.",
     })
-    local function shortcutsEnabled() return addon.db.cdmButton.enabled == true end
     for _, entry in ipairs({ { "slashWA", "/wa" }, { "slashCM", "/cm" } }) do
         local key, command = entry[1], entry[2]
         toggle(page, "cdmButton", key, "Enable " .. command .. " command", {
-            tooltip = "Open the Cooldown Manager with " .. command .. ". Requires the Game Menu button feature.",
-            enabled = shortcutsEnabled, guard = shortcutsEnabled, watch = { "cdmButton_enabled" },
+            tooltip = "Open the Cooldown Manager with " .. command .. ", even without the Game Menu button.",
         }, false)
     end
 
+    UI.Text(page, addon.isForever and "For Masque skinning, see Integrations → Cooldown Manager."
+        or "For the Arms Heroic Strike icon or Masque skinning, see Integrations → Cooldown Manager.")
+
     UI.Header(page, "Auction House")
-    toggle(page, "auctionTotalIncoming", "enabled", "Show Total Incoming", {
+    toggle(page, "auctionTotalIncoming", "enabled", "Show auction totals", {
         tooltip = "Show pending sale proceeds and the total buyout price of active listings in All Auctions.",
     })
     UI.Text(page, "Apply these filters automatically each time you open the Auction House.")
     toggle(page, "auctionFilter", "currentExpansionOnly", "Current expansion only")
     toggle(page, "auctionFilter", "usableOnly", "Usable only")
+
+    UI.Header(page, "Tooltips")
+    toggle(page, "hearthstoneZone", "enabled", "Hearthstone destination zone", {
+        tooltip = "Append the saved destination zone to the ordinary Hearthstone's tooltip.",
+    })
+    UI.Text(page, "Set your Hearthstone at an inn once after enabling. Its tooltip will then include that zone. Saved separately for each character.")
+
+    UI.Header(page, "Edit Mode")
+    toggle(page, "editModeNudge", "enabled", "Show positioning arrows", {
+        tooltip = "Show arrows and exact coordinates on selected frames in Blizzard Edit Mode. For EllesmereUI Unlock Mode, see Integrations → EllesmereUI.",
+    })
+    UI.Text(page, "In Blizzard Edit Mode, click a highlighted tracker to change its layout or appearance. Tracker changes are shared across characters and Edit Mode layouts.")
 
     if not addon.isForever then
         UI.Header(page, "Folio Equipment Sets")
@@ -59,16 +72,6 @@ function UI.BuildGeneral(parent)
         })
         UI.Text(page, "Open Omnium Folio to save, apply, or clear the setup linked to an equipment set.")
     end
-    return page
-end
-
-function UI.BuildSmallTweaks(parent)
-    local page = UI.Page(parent, "Small Tweaks")
-    UI.Header(page, "Tooltips")
-    toggle(page, "hearthstoneZone", "enabled", "Hearthstone destination zone", {
-        tooltip = "Append the saved destination zone to the ordinary Hearthstone's tooltip.",
-    })
-    UI.Text(page, "Set your Hearthstone at an inn once after enabling. Its tooltip will then include that zone. Saved separately for each character.")
     return page
 end
 
@@ -86,7 +89,7 @@ function UI.BuildCombatLog(parent)
 end
 
 function UI.BuildCVars(parent)
-    local page = UI.Page(parent, "CVars and Settings")
+    local page = UI.Page(parent, "Gameplay")
     UI.Header(page, "Camera Distance")
     toggle(page, "cameraDistance", "enabled", "Maximum camera distance", {
         tooltip = "Restore the maximum camera zoom on login. Enabling applies immediately; disabling leaves the current CVar unchanged.",
@@ -95,7 +98,7 @@ function UI.BuildCVars(parent)
     UI.Text(page, "First activation captures your current queue window without changing it. Only a captured or explicitly selected value is restored on login.")
     local function currentValue() return tonumber(C_CVar.GetCVar("SpellQueueWindow")) or 400 end
     local function enabled() return addon.db.spellQueueWindow.enabled == true end
-    UI.Checkbox(page, "spellQueueWindow_enabled", "Enforce queue window", false, enabled,
+    UI.Checkbox(page, "spellQueueWindow_enabled", "Remember spell queue window", false, enabled,
         function(value)
             local db = addon.db.spellQueueWindow
             if value and db.value == nil then db.value = currentValue() end
@@ -114,15 +117,5 @@ function UI.BuildCVars(parent)
         local _, default = C_CVar.GetCVarInfo("SpellQueueWindow")
         return "WoW default: " .. tostring(default or "Unknown") .. " ms. The captured value is preserved until you change the slider."
     end)
-    return page
-end
-
-function UI.BuildEditMode(parent)
-    local page = UI.Page(parent, "Edit Mode")
-    UI.Header(page, "Nudge Overlay")
-    toggle(page, "editModeNudge", "enabled", "Enable nudge overlay", {
-        tooltip = "Show arrow controls and exact coordinates for Blizzard Edit Mode and LibEditMode selections.",
-    })
-    UI.Text(page, "Enter Blizzard Edit Mode and click a highlighted tracker to edit its size and text. EllesmereUI Unlock Mode has its own nudge toggle under EllesmereUI.")
     return page
 end

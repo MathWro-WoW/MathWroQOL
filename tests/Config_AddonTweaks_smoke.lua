@@ -17,6 +17,33 @@ for _, interface in ipairs({16001, 120100}) do
     end
     assert(selected and selected.name == "ElvUI" and selected.parent == page.category,
         "group navigation must open the nested integration page")
+    ElvUI, EllesmereUI = {}, {}
+    H.loaded.EllesmereUIActionBars = true
+    H.fire("ADDON_LOADED", "EllesmereUIActionBars")
+    H.open({ category = selected })
+    H.set("vehicleBar_enabled_elvui", true)
+    H.set("vehicleBar_bars_1_elvui", false)
+    H.inCombat = true; H.fire("PLAYER_REGEN_DISABLED")
+    H.setting("vehicleBar_bars_1_ellesmere"):SetValueToDefault()
+    H.set("vehicleBar_enabled_elvui", false)
+    assert(addon.db.vehicleBar.enabled and not H.get("vehicleBar_bars_1_ellesmere")
+        and not H.setting("vehicleBar_bars_1_elvui").row.enabled,
+        "combat must lock shared bar preferences against edits and Defaults from either provider")
+    H.inCombat = false; H.fire("PLAYER_REGEN_ENABLED")
+    H.set("buffHealthColor_enabled", true)
+    function GetSpecializationInfo() return 256, "Discipline" end
+    function IsPlayerSpell(id) return id == 53000 end
+    H.click("Add custom ID")
+    H.input("53000")
+    H.set("buffHealthColor_buffs_specs_256", false)
+    H.set("buffHealthColor_buffs_allSpecs", true)
+    local custom = addon.db.buffHealthColor.buffs["custom:53000"]
+    assert(custom.specs[256] and not custom.allSpecs and not H.setting("buffHealthColor_buffs_specs_256").row.enabled,
+        "an inferred single specialization must stay selected and reject edits to hidden or fixed choices")
+    H.open(page)
+    H.click("Open Cooldown Manager")
+    assert(H.openedCategoryID == H.setting("cmcMasque_enabled").category:GetID(),
+        "the Cooldown Manager shortcut must open the viewer settings")
     local pally
     for _, category in ipairs(H.categories) do
         if category.name == "PallyPower" then pally = category end

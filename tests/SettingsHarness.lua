@@ -222,6 +222,7 @@ function H.load(interfaceVersion, module)
         notify(self, name)
     end
     assert(loadfile("Config/Native.lua"))("MathWroQOL", addon)
+    assert(loadfile("Config/BuffHealthColor.lua"))("MathWroQOL", addon)
     assert(loadfile("Config/Simple.lua"))("MathWroQOL", addon)
     addon.SettingsUI.Message = function(message)
         if message then H.messages[#H.messages + 1] = message end
@@ -295,6 +296,9 @@ function H.catalogs()
     assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
     tracker:RegisterSection({ name = "racials", _allRacialNames = { { name = "Stoneform" }, { name = "Fireblood" } } })
     tracker:RegisterSection({ name = "trinkets" })
+    for _, section in pairs(tracker.sections) do
+        function section:RebuildIcons() self.rebuilds = (self.rebuilds or 0) + 1 end
+    end
     assert(loadfile("Features/ExternalTracker.lua"))("MathWroQOL", addon)
     -- Exercise real catalogs without initializing gameplay displays in a Settings fixture.
     for index = #addon.features, count + 1, -1 do table.remove(addon.features, index) end

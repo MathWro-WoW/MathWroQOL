@@ -3,7 +3,6 @@ local _, addon = ...
 local GameMenu = { name = "gameMenu" }
 addon:RegisterFeature(GameMenu)
 
-local DEFAULT_SCALE = 1.0
 local DEFAULT_POINT = { point = "CENTER", relativeTo = "UIParent", relativePoint = "CENTER", x = 0, y = 0 }
 
 local function applyPosition(db)
@@ -70,17 +69,8 @@ function GameMenu:ResetPosition()
 end
 
 function GameMenu:Apply()
-    local scale = (addon.db.gameMenu and addon.db.gameMenu.scale) or DEFAULT_SCALE
-    GameMenuFrame:SetScale(scale)
+    GameMenuFrame:SetScale(addon.db.gameMenu.scale)
     self:ApplyMoveable()
 end
 
-function GameMenu:Initialize()
-    if not addon.db.gameMenu then
-        addon.db.gameMenu = { scale = DEFAULT_SCALE, moveable = false }
-    else
-        if addon.db.gameMenu.scale == nil then addon.db.gameMenu.scale = DEFAULT_SCALE end
-        if addon.db.gameMenu.moveable == nil then addon.db.gameMenu.moveable = false end
-    end
-    self:Apply()
-end
+GameMenu.Initialize = GameMenu.Apply
