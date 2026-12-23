@@ -193,14 +193,7 @@ local function matchesEffectSpellName(spellName, referenceSpellIDs)
     return false
 end
 
-local function getFoodWaterType(self, itemID, excludeBuffFood)
-    local itemName, _, _, itemLevel, minLevel, _, _, _, _, _, _, classID, subclassID = C_Item.GetItemInfo(itemID)
-    if not itemName then
-        requestItemData(self, itemID)
-        return nil
-    end
-    if classID ~= 0 or subclassID ~= 5 then return nil end
-
+local function getFoodWaterType(itemID, excludeBuffFood)
     local spellName, spellID = C_Item.GetItemSpell(itemID)
     if not spellID then return nil end
     local isHybrid = HYBRID_FOOD_WATER_SPELL_IDS[spellID] == true
@@ -220,10 +213,7 @@ local function getFoodWaterType(self, itemID, excludeBuffFood)
         return nil
     end
 
-    -- Character requirements, not temporary action usability (full health/mana,
-    -- combat, or sitting state), determine which bag items belong in this display.
-    if (minLevel or 0) > UnitLevel("player") or not C_PlayerInfo.CanUseItem(itemID) then return nil end
-    return isFood, isWater, spellID, minLevel or 0, itemLevel or 0
+    return isFood, isWater, spellID
 end
 
 local function isConjuredFood(itemID)
@@ -249,7 +239,41 @@ local function isBetterCandidate(candidate, current, preference)
     if candidate.itemLevel ~= current.itemLevel then
         return candidate.itemLevel > current.itemLevel
     end
+    if candidate.quality ~= current.quality then return candidate.quality > current.quality end
     return candidate.itemID < current.itemID
+end
+
+local function selectBagItems(self, bagItems, frameDb, bandages)
+    local food, water, bandage
+    local level = UnitLevel("player")
+    local refreshments = frameDb.showFood or frameDb.showWater
+    for id, item in pairs(bagItems) do
+        local name, _, _, itemLevel, minLevel, _, _, _, _, _, _, class, subclass = C_Item.GetItemInfo(id)
+        if not name then
+            requestItemData(self, id)
+        elseif class == 0 and ((refreshments and subclass == 5) or (bandages and subclass == 7))
+            and (minLevel or 0) <= level and C_PlayerInfo.CanUseItem(id) then
+            -- Character requirements, not temporary usability at full health or in combat.
+            item.itemID, item.minLevel, item.itemLevel = id, minLevel or 0, itemLevel or 0
+            if subclass == 7 then
+                item.quality = C_TradeSkillUI.GetItemCraftedQualityByItemInfo(id) or 0
+                if isBetterCandidate(item, bandage) then bandage = item end
+            else
+                local isFood, isWater, spellID = getFoodWaterType(id, frameDb.excludeBuffFood)
+                if isFood or isWater then
+                    item.spellID = spellID
+                    item.isMageFood = frameDb.preferMageFood == true and isConjuredFood(id)
+                    if isFood and frameDb.showFood and isBetterCandidate(item, food, frameDb.foodWaterPreference) then
+                        food = item
+                    end
+                    if isWater and frameDb.showWater and isBetterCandidate(item, water, frameDb.foodWaterPreference) then
+                        water = item
+                    end
+                end
+            end
+        end
+    end
+    return food, water, bandage
 end
 
 function consumables:GetIcons()
@@ -302,24 +326,24 @@ local function updateButtons(owner, active)
     if itemsChanged then owner.onItemsChanged() end
 end
 
-function CT:RefreshFoodWater()
+function CT:RefreshConsumableActions()
     local frameDb = addon.db.combatTracker.frames.consumables
-    consumables.foodMacrosPending = frameDb.smartFoodWaterMacros and InCombatLockdown()
+    consumables.macrosPending = (frameDb.smartFoodWaterMacros or frameDb.smartBandageMacro) and InCombatLockdown()
     if self.UpdateFoodActions then self:UpdateFoodActions() end
-    if self.UpdateFoodMacros then self:UpdateFoodMacros() end
+    if self.UpdateConsumableMacros then self:UpdateConsumableMacros() end
 end
 
 -- Full bag scan. Builds active item list and updates button pool.
-function consumables:ScanBags()
+function consumables:ScanBags(includeBandages)
     self.bagScanPending = false
     local db      = addon.db.combatTracker
     local frameDb = db.frames.consumables
 
     if not db.enabled or not frameDb.enabled then
-        self.selectedFood, self.selectedWater = nil, nil
+        self.selectedFood, self.selectedWater, self.selectedBandage = nil, nil, nil
         updateButtons(self, {})
         if db.frames.foodWater then updateButtons(foodWater, {}) end
-        CT:RefreshFoodWater()
+        CT:RefreshConsumableActions()
         return
     end
 
@@ -352,7 +376,8 @@ function consumables:ScanBags()
     -- Scan character bags only. Food and water candidates are evaluated from
     -- their item data after their stacks have been combined.
     local found = {}  -- { [itemID] = { icon, count } }
-    local bagItems = (frameDb.showFood or frameDb.showWater) and {} or nil
+    local bandages = frameDb.smartBandageMacro or includeBandages
+    local bagItems = (frameDb.showFood or frameDb.showWater or bandages) and {} or nil
     for bag = 0, 4 do
         local numSlots = C_Container.GetContainerNumSlots(bag)
         for slot = 1, numSlots do
@@ -380,26 +405,11 @@ function consumables:ScanBags()
         end
     end
 
-    local foodCandidate, waterCandidate
+    local foodCandidate, waterCandidate, bandageCandidate
     if bagItems then
-        for itemID, item in pairs(bagItems) do
-            local isFood, isWater, spellID, minLevel, itemLevel = getFoodWaterType(self, itemID, frameDb.excludeBuffFood)
-            local candidate = (isFood or isWater) and {
-                itemID = itemID, icon = item.icon, count = item.count, spellID = spellID,
-                minLevel = minLevel, itemLevel = itemLevel,
-                isMageFood = frameDb.preferMageFood == true and isConjuredFood(itemID),
-            }
-            if candidate and isFood and frameDb.showFood
-                and isBetterCandidate(candidate, foodCandidate, frameDb.foodWaterPreference) then
-                foodCandidate = candidate
-            end
-            if isWater and frameDb.showWater
-                and isBetterCandidate(candidate, waterCandidate, frameDb.foodWaterPreference) then
-                waterCandidate = candidate
-            end
-        end
+        foodCandidate, waterCandidate, bandageCandidate = selectBagItems(self, bagItems, frameDb, bandages)
     end
-    self.selectedFood, self.selectedWater = foodCandidate, waterCandidate
+    self.selectedFood, self.selectedWater, self.selectedBandage = foodCandidate, waterCandidate, bandageCandidate
 
     -- Build ordered active list using saved itemOrder (or default fallback)
     local active = {}
@@ -496,7 +506,7 @@ function consumables:ScanBags()
     end
     updateButtons(self, active)
     if db.frames.foodWater then updateButtons(foodWater, foodActive) end
-    CT:RefreshFoodWater()
+    CT:RefreshConsumableActions()
     C_Timer.After(0, function() self:UpdateCooldowns() end)
 end
 
@@ -582,6 +592,7 @@ function consumables:Initialize()
     self.eventFrame:RegisterEvent("BAG_UPDATE")
     self.eventFrame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
     self.eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
+    self.eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
     self.eventFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
     self.eventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
     self.eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -606,18 +617,19 @@ function consumables:Initialize()
             return
         elseif event == "PLAYER_REGEN_ENABLED" then
             self.stoneUsed = nil
-            if active and (frameDb.clickableFoodWater or frameDb.smartFoodWaterMacros) then
+            if active and (frameDb.clickableFoodWater or frameDb.smartFoodWaterMacros or frameDb.smartBandageMacro) then
                 -- Share the next-frame scan with any pending bag or item-data event.
                 self:QueueBagScan()
                 return
-            elseif self.foodMacrosPending then
-                CT:RefreshFoodWater()
+            elseif self.macrosPending then
+                CT:RefreshConsumableActions()
             end
             if not active or addon.isForever or not frameDb.showHealthstone then return end
         end
         if not active then return end
 
-        if event == "BAG_UPDATE" or event == "PLAYER_LEVEL_UP" then
+        if event == "BAG_UPDATE" or event == "PLAYER_LEVEL_UP"
+            or (event == "SKILL_LINES_CHANGED" and frameDb.smartBandageMacro) then
             -- BAG_UPDATE and level changes can arrive before item state settles.
             self:QueueBagScan()
         elseif event == "ITEM_DATA_LOAD_RESULT" then

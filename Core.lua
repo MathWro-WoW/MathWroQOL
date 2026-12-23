@@ -192,6 +192,7 @@ local defaults = {
                 showWater = false,
                 clickableFoodWater = false,
                 smartFoodWaterMacros = false,
+                smartBandageMacro = false,
                 foodWaterPreference = "itemLevel",
                 excludeBuffFood = false,
                 preferMageFood = false,

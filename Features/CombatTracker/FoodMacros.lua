@@ -1,88 +1,112 @@
 local _, addon = ...
 local CT = addon.combatTracker
-local names = { food = "MQOL Food", water = "MQOL Water" }
-local kinds = { "food", "water" }
-local markers = { food = "# MathWroQOL food\n", water = "# MathWroQOL water\n" }
 local QUESTION_MARK = 134400
-
-local function settings()
-    return addon.db.combatTracker.frames.consumables
+local foodWater = { "food", "water" }
+local bandages = { "bandage" }
+local macros = {
+    food = { name = "MQOL Food", selection = "selectedFood", toggle = "showFood", condition = "[nocombat]" },
+    water = { name = "MQOL Water", selection = "selectedWater", toggle = "showWater", condition = "[nocombat]" },
+    bandage = { name = "MQOL Bandage", selection = "selectedBandage", condition = "[help,nodead][@player]" },
+}
+local byName = {}
+for kind, macro in pairs(macros) do
+    macro.marker = "# MathWroQOL " .. kind .. "\n"
+    byName[macro.name] = kind
 end
 
--- Account indices can shift when a macro is created or renamed. Resolve names
--- afresh, and require our ownership marker rather than trusting a matching name.
+-- Only inspect General slots. False marks a duplicate or player-owned name;
+-- a conflict must not block updates to unrelated macros.
 local function findMacros()
     local found = {}
     local count = GetNumMacros()
     for index = 1, count do
         local name, _, body = GetMacroInfo(index)
-        local kind = name == names.food and "food" or name == names.water and "water"
+        local kind = byName[name]
         if kind then
-            if found[kind] or not body or body:sub(1, #markers[kind]) ~= markers[kind] then
-                return nil, "A General macro named " .. name .. " already exists and is not uniquely owned by MathWroQOL. Rename it first."
-            end
-            found[kind] = index
+            local marker = macros[kind].marker
+            found[kind] = found[kind] == nil and body and body:sub(1, #marker) == marker and index or false
         end
     end
-    return found
+    return found, count
 end
 
 local function macroBody(kind)
     local db = addon.db.combatTracker
-    local consumables = CT.sections.consumables
-    local selected = kind == "food" and consumables.selectedFood or nil
-    if kind == "water" then selected = consumables.selectedWater end
-    local frameDb = db.frames.consumables
-    local shown = kind == "food" and frameDb.showFood or kind == "water" and frameDb.showWater
-    local body = markers[kind] .. "#showtooltip"
-    if db.enabled and frameDb.enabled and shown and selected then
+    local frame = db.frames.consumables
+    local macro = macros[kind]
+    local selected = CT.sections.consumables[macro.selection]
+    local body = macro.marker .. "#showtooltip"
+    if db.enabled and frame.enabled and selected and (not macro.toggle or frame[macro.toggle]) then
         local item = "item:" .. selected.itemID
-        body = body .. " " .. item .. "\n/use [nocombat] " .. item
+        body = body .. " " .. item .. "\n/use " .. macro.condition .. " " .. item
     end
     return body
 end
 
-function CT:UpdateFoodMacros()
-    if not settings().smartFoodWaterMacros then return end
-    if InCombatLockdown() then return end
-    local found, message = findMacros()
-    if not found then return false, message end
+local function updateMacro(kind, index)
+    local _, _, current = GetMacroInfo(index)
+    local body = macroBody(kind)
+    if current ~= body then EditMacro(index, nil, nil, body) end
+end
+
+function CT:UpdateConsumableMacros()
+    local frame = addon.db.combatTracker.frames.consumables
+    if not (frame.smartFoodWaterMacros or frame.smartBandageMacro) or InCombatLockdown() then return end
+    local found = findMacros()
+    if frame.smartFoodWaterMacros then
+        if found.food then updateMacro("food", found.food) end
+        if found.water then updateMacro("water", found.water) end
+    end
+    if frame.smartBandageMacro and found.bandage then updateMacro("bandage", found.bandage) end
+end
+
+local function createMacros(kinds, flag)
+    local db = addon.db.combatTracker
+    local frame = db.frames.consumables
+    if InCombatLockdown() then return false, "Leave combat before creating macros." end
+    if not db.enabled or not frame.enabled then return false, "Enable Combat Tracker and Consumables first." end
+    if kinds == foodWater and not (frame.showFood or frame.showWater) then
+        return false, "Enable food or water tracking first."
+    end
+    local found, count = findMacros()
+    local missing = 0
     for _, kind in ipairs(kinds) do
-        local index = found[kind]
-        if index then
-            local _, _, current = GetMacroInfo(index)
-            local body = macroBody(kind)
-            if current ~= body then EditMacro(index, nil, nil, body) end
+        if found[kind] == false then
+            return false, "A General macro named " .. macros[kind].name .. " already exists and is not uniquely owned by MathWroQOL. Rename it first."
+        end
+        if not found[kind] then missing = missing + 1 end
+    end
+    local needed = count + missing - Constants.MacroConsts.MAX_ACCOUNT_MACROS
+    if needed > 0 then return false, "Not enough General macro slots. Free " .. needed .. " slot(s), then try again." end
+
+    CT.sections.consumables:ScanBags(kinds == bandages)
+    for i, kind in ipairs(kinds) do
+        if found[kind] then
+            updateMacro(kind, found[kind])
+        else
+            if not CreateMacro(macros[kind].name, QUESTION_MARK, macroBody(kind), nil) then
+                return false, "Could not create " .. macros[kind].name .. ". Try again."
+            end
+            -- Creation can reorder the remaining General slots.
+            if i < #kinds then found = findMacros() end
         end
     end
+    frame[flag] = true
     return true
 end
 
 function CT:CreateFoodWaterMacros()
-    if InCombatLockdown() then return false, "Leave combat before creating food and water macros." end
-    local frame = settings()
-    if not addon.db.combatTracker.enabled or not frame.enabled or not (frame.showFood or frame.showWater) then
-        return false, "Enable food or water tracking first."
-    end
-    local found, message = findMacros()
-    if not found then return false, message end
-    local missing = (found.food and 0 or 1) + (found.water and 0 or 1)
-    if GetNumMacros() + missing > Constants.MacroConsts.MAX_ACCOUNT_MACROS then
-        return false, "Not enough General macro slots. Free " .. missing .. " slot(s), then try again."
-    end
-    CT.sections.consumables:ScanBags()
-    for _, kind in ipairs(kinds) do
-        -- Creating the first macro may reorder an existing second macro.
-        found, message = findMacros()
-        if not found then return false, message end
-        if not found[kind] then
-            if not CreateMacro(names[kind], QUESTION_MARK, macroBody(kind), nil) then
-                return false, "Could not create " .. names[kind] .. ". Try Create Food & Water Macros again."
-            end
-        end
-    end
-    settings().smartFoodWaterMacros = true
-    local updated, updateMessage = self:UpdateFoodMacros()
-    if not updated then return false, updateMessage end
+    local ok, message = createMacros(foodWater, "smartFoodWaterMacros")
+    if not ok then return false, message end
     return true, "MQOL Food and MQOL Water are ready in General Macros. Drag them onto your action bars; they follow the current character's selected food and water."
+end
+
+function CT:CreateBandageMacro()
+    local ok, message = createMacros(bandages, "smartBandageMacro")
+    if not ok then return false, message end
+    local status = "Drag MQOL Bandage from General Macros onto your action bar."
+    if not self.sections.consumables.selectedBandage then
+        status = status .. " No usable bandages yet. The macro updates when you get one."
+    end
+    return true, status
 end

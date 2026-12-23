@@ -603,7 +603,7 @@ function CT:Apply()
     end
     self:ApplyMasque()
     if not addon.db.combatTracker.enabled then
-        if self.RefreshFoodWater then self:RefreshFoodWater() end
+        if self.RefreshConsumableActions then self:RefreshConsumableActions() end
         return
     end
 

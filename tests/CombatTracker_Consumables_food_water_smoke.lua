@@ -44,7 +44,7 @@ C_Item = {
         local item = items[itemID]
         if not item or not item.cached then return nil end
         return "Item " .. itemID, nil, nil, item.itemLevel, item.minLevel, nil, nil, nil,
-            nil, 100000 + itemID, nil, 0, 5
+            nil, 100000 + itemID, nil, 0, item.subclass or 5
     end,
     GetItemSpell = function(itemID)
         local item = items[itemID]
@@ -663,7 +663,7 @@ local macros = {
     { "MQOL Water", "# MathWroQOL water\n#showtooltip" },
 }
 local reads = 0
-function GetNumMacros() reads = reads + 1; return 2, 0 end
+function GetNumMacros() reads = reads + 1; return #macros, 0 end
 function GetMacroInfo(index) return macros[index][1], 134400, macros[index][2] end
 function EditMacro(index, _, _, body)
     assert(not combat, "never update a macro in combat")
@@ -719,4 +719,59 @@ assert(exitScans == 1 and coalescedScans == 1 and coalescedMacroReads == 1,
     ("combat exit must publish one shared scan, even with a bag event (alone=%d, with bags=%d, macro passes=%d)")
         :format(exitScans, coalescedScans, coalescedMacroReads))
 
-print("CombatTracker consumables food/water smoke test: PASS")
+Constants = { MacroConsts = { MAX_ACCOUNT_MACROS = 3 } }
+function CreateMacro(name, icon, body, perCharacter)
+    assert(not combat and not perCharacter)
+    macros[#macros + 1] = { name, body }
+    return #macros
+end
+C_TradeSkillUI = { GetItemCraftedQualityByItemInfo = function(id) return items[id].quality end }
+frameDb.enabled, frameDb.showFood, frameDb.showWater = true, false, false
+frameDb.clickableFoodWater, frameDb.smartFoodWaterMacros = false, false
+defineItem(1251, 746, 1, 5)
+defineItem(2581, 1159, 1, 10, true, false)
+defineItem(3530, 3267, 1, 15, false)
+defineItem(3531, 3268, playerLevel + 1, 20)
+for _, id in ipairs({ 1251, 2581, 3530, 3531 }) do items[id].subclass = 7 end
+setBags({ { itemID = 1251 }, { itemID = 2581 }, { itemID = 3530 }, { itemID = 3531 }, { itemID = 800 } })
+assert(CT:CreateBandageMacro())
+assert(macros[3][2]:find("item:1251", 1, true) and requested[2581] and #section:GetIcons() == 0,
+    "select a usable bandage immediately, without adding a tracker icon or waiting for locked ranks")
+items[2581].cached = true
+eventFrame:onEvent("ITEM_DATA_LOAD_RESULT", 2581, true)
+flushTimers()
+assert(macros[3][2]:find("item:2581", 1, true), "late data must upgrade the selected bandage")
+items[3530].usable = true
+fire("SKILL_LINES_CHANGED")
+flushTimers()
+assert(macros[3][2]:find("item:3530", 1, true), "gaining First Aid skill must unlock the better bandage")
+combat = true
+setBags({ { itemID = 1251 } })
+fire("BAG_UPDATE")
+flushTimers()
+assert(macros[3][2]:find("item:3530", 1, true), "leave the current macro alone during combat")
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+flushTimers()
+assert(macros[3][2]:find("item:1251", 1, true), "bandages alone must refresh on combat exit")
+setBags({})
+fire("BAG_UPDATE")
+flushTimers()
+assert(not macros[3][2]:find("/use", 1, true), "depletion must clear stale bandage commands")
+
+eventFrame:UnregisterAllEvents()
+addon.isForever = false
+assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
+section:Initialize()
+items[2581].itemLevel, items[2581].quality, items[1251].quality = 5, 2, 1
+setBags({ { itemID = 1251, stackCount = 10 }, { itemID = 2581 } })
+section:ScanBags()
+assert(macros[3][2]:find("item:2581", 1, true), "prefer crafted quality over quantity on equal-level bandages")
+combat = true
+frameDb.enabled = false
+section:ScanBags()
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+flushTimers()
+assert(not macros[3][2]:find("/use", 1, true), "disabling in combat must clear the bandage action on exit")
+print("CombatTracker consumables food/water and bandages smoke test: PASS")

@@ -54,6 +54,11 @@ end
 for _, interface in ipairs({ 120100, 16001 }) do
     local addon = H.load(interface, "Config/CombatTracker.lua")
     local tracker = H.catalogs()
+    local bandages = 0
+    function tracker:CreateBandageMacro()
+        bandages = bandages + 1
+        return true, "MQOL Bandage created."
+    end
     local frame = addon.db.combatTracker.frames.consumables
     local section = tracker.sections.consumables
     local combatID, healingID = section.CONSUMABLE_IDS.combatPotions[1], section.CONSUMABLE_IDS.healingPotions[1]
@@ -69,6 +74,8 @@ for _, interface in ipairs({ 120100, 16001 }) do
         "the main tracker page must lead directly to its item editor")
     H.open(page)
     assert(not bind(1), "disabled tracking must not expose editable rows")
+    H.button("Create Bandage Macro").data.buttonClick()
+    assert(bandages == 0, "disabled tracking must block direct macro actions")
     assert(H.snapshot(addon.db) == saved and #H.notified == 0 and #H.itemRequests == 0,
         "opening the menu must not rewrite item order, add defaults, or scan inventory")
     H.set("combatTracker_frames_consumables_hideIfMissing", false)
@@ -164,6 +171,13 @@ for _, interface in ipairs({ 120100, 16001 }) do
     local food = "combatTracker_frames_consumables_showFood"
     local water = "combatTracker_frames_consumables_showWater"
     assert(not H.setting(preference).row.shown and not H.button("Create Food & Water Macros").shown)
+    H.click("Create Bandage Macro")
+    local bandageStatus
+    for _, row in ipairs(page.layout.rows) do
+        if row.displayedText == "MQOL Bandage created." then bandageStatus = true end
+    end
+    assert(bandageStatus and bandages == 1 and not frame.showFood and not frame.showWater,
+        "bandage creation and feedback must work independently of food and water")
     H.set(preference, "quantity")
     assert(frame.foodWaterPreference == "itemLevel", "hidden preferences must reject writes")
     H.scrollOffset = 125
@@ -270,6 +284,8 @@ for _, interface in ipairs({ 120100, 16001 }) do
     H.set("combatTracker_frames_consumables_clickableFoodWater", true)
     H.set("combatTracker_frames_foodWater_enabled", true)
     H.button("Create Food & Water Macros").data.buttonClick()
+    H.button("Create Bandage Macro").data.buttonClick()
+    assert(not H.button("Create Bandage Macro").enabled and bandages == 1, "combat must block bandage creation")
     assert(not frame.clickableFoodWater and not addon.db.combatTracker.frames.foodWater.enabled and macros == 0,
         "secure food/water actions must reject combat writes and direct clicks")
     H.inCombat = false

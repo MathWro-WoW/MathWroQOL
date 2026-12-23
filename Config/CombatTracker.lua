@@ -24,7 +24,6 @@ function UI.BuildCombatTracker(parentCategory)
     local page = UI.Page(main.category, "Consumables")
     local setCategory
     local tracker = addon.combatTracker
-    local macroStatus = "Creates two account-wide General macros. Each follows this character's selection and has no action when that type is off or missing."
 
     local function db()
         return addon.db.combatTracker
@@ -327,23 +326,32 @@ function UI.BuildCombatTracker(parentCategory)
             tooltip = "In Blizzard Edit Mode, click MathWroQOL - Food & Water to change its position, layout, icon size and text.",
         })
 
-    local function macroAvailable()
-        return secureFoodWaterAvailable() and addon.combatTracker ~= nil
-            and type(addon.combatTracker.CreateFoodWaterMacros) == "function"
+    UI.Header(page, "Smart Macros")
+    local function macroButton(label, action, method, status, shown)
+        local function available()
+            return consumablesEnabled() and outOfCombat() and (not shown or shown()) and type(tracker[method]) == "function"
+        end
+        UI.Button(page, label, action, function()
+            local _, message = tracker[method](tracker)
+            status = message
+            UI.Refresh(page)
+        end, {
+            shown = shown,
+            enabled = available,
+            guard = available,
+            watch = frameWatch("consumables"),
+            events = COMBAT_EVENTS,
+        })
+        UI.Text(page, function()
+            if not outOfCombat() then return "Leave combat to create or update macros." end
+            return status
+        end, { shown = shown })
     end
 
-    UI.Button(page, "General macros", "Create Food & Water Macros", function()
-        local _, message = addon.combatTracker:CreateFoodWaterMacros()
-        macroStatus = message
-        UI.Refresh(page)
-    end, {
-        shown = trackingFood,
-        enabled = macroAvailable,
-        guard = macroAvailable,
-        watch = frameWatch("consumables"),
-        events = COMBAT_EVENTS,
-    })
-    UI.Text(page, function() return macroStatus end, foodOptions)
+    macroButton("Food & Water", "Create Food & Water Macros", "CreateFoodWaterMacros",
+        "Creates two account-wide General macros. Each follows this character's selection and has no action when that type is off or missing.", trackingFood)
+    macroButton("Bandages", "Create Bandage Macro", "CreateBandageMacro",
+        "Creates one General macro that follows this character's highest-level usable bandage. It bandages your living friendly target, or you otherwise.")
 
     setCategory = UI.BuildConsumableOrder(page, tracker.sections.consumables, frameDB("consumables"), CATEGORIES, {
         enabled = consumablesEnabled,
