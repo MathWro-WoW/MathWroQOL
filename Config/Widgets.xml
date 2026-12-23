@@ -14,7 +14,7 @@
         </Layers>
     </Frame>
     <Frame name="MathWroQOLOrderRowTemplate" mixin="MathWroQOLOrderRowMixin" virtual="true">
-        <Size y="36"/>
+        <Size y="26"/>
         <Frames>
             <Button parentKey="Item">
                 <Anchors>
@@ -33,20 +33,18 @@
                             <Anchors><Anchor point="LEFT"/></Anchors>
                         </FontString>
                         <Texture parentKey="Icon">
-                            <Size x="32" y="32"/>
+                            <Size x="24" y="24"/>
                             <Anchors><Anchor point="LEFT" x="38"/></Anchors>
                         </Texture>
                         <FontString parentKey="Name" inherits="GameFontHighlight" justifyH="LEFT" wordwrap="false">
                             <Anchors>
-                                <Anchor point="LEFT" x="80" y="8"/>
-                                <Anchor point="RIGHT" x="-4" y="8"/>
+                                <Anchor point="LEFT" x="70"/>
+                                <Anchor point="RIGHT" x="-106"/>
                             </Anchors>
                         </FontString>
-                        <FontString parentKey="Detail" inherits="GameFontDisableSmall" justifyH="LEFT" wordwrap="false">
-                            <Anchors>
-                                <Anchor point="LEFT" x="80" y="-8"/>
-                                <Anchor point="RIGHT" x="-4" y="-8"/>
-                            </Anchors>
+                        <FontString parentKey="Detail" inherits="GameFontDisableSmall" justifyH="RIGHT" wordwrap="false">
+                            <Size x="96" y="18"/>
+                            <Anchors><Anchor point="RIGHT" x="-4"/></Anchors>
                         </FontString>
                     </Layer>
                     <Layer level="OVERLAY">

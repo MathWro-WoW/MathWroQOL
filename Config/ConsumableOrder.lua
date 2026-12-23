@@ -7,7 +7,7 @@ Editor.__index = Editor
 -- selection. Automatic food and water are appended outside the saved order.
 function Editor:ItemAt(index)
     if not self.enabled() then return nil end
-    if not self.onlyShown then return self.order[index] end
+    if self.fullList then return self.order[index] end
     local button = self.section.buttons[index]
     if button and button._category ~= "food" and button._category ~= "water" then
         return button._itemID
@@ -95,18 +95,19 @@ function UI.BuildConsumableOrder(page, section, db, categories, config, changed)
             UI.Refresh(page)
         end
     end
-    local function filter(value)
-        editor:Cancel()
-        editor.onlyShown = value
-        section.onItemsChanged = value and refreshVisible or nil
-        UI.Refresh(page)
-    end
+    section.onItemsChanged = refreshVisible
 
     UI.Header(page, "Item Display Order")
-    UI.Checkbox(page, "combatTracker_frames_consumables_onTrackerOnly", "On tracker only", false,
-        function() return editor.onlyShown == true end, filter, {
+    UI.Checkbox(page, "combatTracker_frames_consumables_onTrackerOnly", "Show only items currently on your tracker", true,
+        function() return not editor.fullList end,
+        function(value)
+            editor:Cancel()
+            editor.fullList = not value
+            section.onItemsChanged = value and refreshVisible or nil
+            UI.Refresh(page)
+        end, {
             enabled = config.enabled, guard = config.guard, watch = config.watch,
-            tooltip = "Edit just the items currently displayed. Hidden ranks stay in your saved order.",
+            tooltip = "Uncheck to arrange missing items and hidden ranks. This does not change what the tracker shows.",
         })
     UI.Button(page, "Custom item by ID", "Add", function()
         UI.Input(page, "Add custom item ID", "", function(text)
@@ -116,8 +117,13 @@ function UI.BuildConsumableOrder(page, section, db, categories, config, changed)
             if db.customItems[id] then return false, "That custom item is already tracked." end
             db.customItems[id] = true
             table.insert(editor.order, id)
-            if editor.onlyShown then filter(false) end
             editor:Commit(editor.order)
+            if not editor.fullList then
+                for index = 1, #section.buttons do
+                    if editor:ItemAt(index) == id then return true end
+                end
+                return true, "Item added. Uncheck 'Show only items currently on your tracker' to arrange it now."
+            end
             return true
         end, config)
     end, config)
@@ -127,8 +133,9 @@ function UI.BuildConsumableOrder(page, section, db, categories, config, changed)
     UI.Text(page, function()
         if not editor.enabled() then return "Enable Combat Tracker and Consumables to arrange items." end
         if #editor.order == 0 then return "Enable a potion or Healthstone category above, or add a custom item." end
-        if not editor:ItemAt(1) then return "No sortable items are showing. Uncheck On tracker only to arrange all items." end
-        return "Drag an item to a new position, or click it and then its destination. Right-click to cancel. Automatic food and water stay last."
+        if not editor:ItemAt(1) then return "No sortable items are on the tracker. Uncheck 'Show only items currently on your tracker' to arrange missing items and hidden ranks." end
+        local scope = editor.fullList and "Showing all tracked items." or "Showing only items currently on your tracker."
+        return "|cffffd100" .. scope .. "|r Automatic food and water stay last.\nDrag to move, or click an item and then its destination. Right-click to cancel."
     end)
     editor:SetOrder(synchronizedOrder(section.BuildDefaultOrder(db), db.itemOrder))
     return function(field, value)
@@ -219,7 +226,7 @@ function Row:UpdateLabel()
         rank = C_TradeSkillUI.GetItemCraftedQualityByItemInfo(link)
     end
     local label = name or ("Item #" .. id)
-    if rank then label = label .. " |A:Professions-Icon-Quality-12-Tier" .. rank .. "-Small:14:14|a" end
+    if rank then label = "|A:Professions-Icon-Quality-12-Tier" .. rank .. "-Small:14:14|a " .. label end
     item.Name:SetText(label)
     item.Icon:SetTexture(icon or 134400)
     if not name then self:RegisterEvent("GET_ITEM_INFO_RECEIVED") end
@@ -234,7 +241,7 @@ function Row:Init(initializer)
     local selected = editor.source == id
     item.Selected:SetShown(selected)
     item.Number:SetText(index)
-    item.Detail:SetText(selected and "|cffffd100Moving — click a destination|r" or editor.categories[id] or ("Custom · " .. id))
+    item.Detail:SetText(selected and "|cffffd100Moving|r" or editor.categories[id] or ("Custom · " .. id))
     self.Remove:SetShown(not editor.categories[id])
     self:UpdateLabel()
 end

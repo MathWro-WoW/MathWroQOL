@@ -80,7 +80,14 @@ for _, interface in ipairs({ 120100, 16001 }) do
         "opening the menu must not rewrite item order, add defaults, or scan inventory")
     H.set("combatTracker_frames_consumables_hideIfMissing", false)
     assert(frame.hideIfMissing, "disabled tracker controls must preserve their saved values")
+    section.buttons = { { _itemID = 900001 }, { _itemID = combatID }, { _category = "food", _itemID = 100 } }
     H.set("combatTracker_enabled", true)
+    local onlyShown = "combatTracker_frames_consumables_onTrackerOnly"
+    assert(bind(1).Item.itemID == 900001 and bind(2).Item.itemID == combatID and not bind(3),
+        "the initial list must omit hidden ranks and automatic food without changing the saved order")
+    H.set(onlyShown, false)
+    assert(bind(2).Item.itemID == healingID and section.rebuilds == nil and frame.itemOrder[2] == healingID,
+        "showing all ranks is an editor choice, not a change to tracking")
     H.set("combatTracker_frames_consumables_strongestOnly", true)
     assert(frame.strongestOnly and section.rebuilds == 1 and not tracker.sections.racials.rebuilds,
         "changing ranks must rebuild consumables without touching racials")
@@ -124,8 +131,6 @@ for _, interface in ipairs({ 120100, 16001 }) do
     click(bind(3))
     assert(frame.itemOrder[1] == 900001 and frame.itemOrder[2] == healingID and frame.itemOrder[3] == combatID,
         "two clicks must move to the requested position in either direction")
-    local onlyShown = "combatTracker_frames_consumables_onTrackerOnly"
-    section.buttons = { { _itemID = 900001 }, { _itemID = combatID }, { _category = "food", _itemID = 100 } }
     H.set(onlyShown, true)
     assert(bind(1).Remove.shown and not bind(3), "omit automatic food and filtered ranks")
     drag(bind(2), bind(1))
@@ -140,10 +145,15 @@ for _, interface in ipairs({ 120100, 16001 }) do
     remove.scripts.OnClick(remove)
     H.flush()
     assert(not frame.customItems[900001] and frame.itemOrder[1] == combatID and frame.itemOrder[2] == healingID)
+    H.set(onlyShown, true)
     H.click("Add")
     H.input("12.5")
     assert(H.popup and not frame.customItems[12.5], "invalid item IDs must leave an editable dialog")
     H.input("900002")
+    assert(frame.customItems[900002] and not bind(1) and H.get(onlyShown),
+        "adding a missing custom item must not expand the entire catalog")
+    H.set(onlyShown, false)
+    assert(bind(#frame.itemOrder).Item.itemID == 900002, "the full list must still expose the new item")
     H.click("Add")
     H.input("900002")
     local count = 0

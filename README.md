@@ -18,7 +18,7 @@ Quality-of-life tweaks for WoW Retail and WoW Forever. Configure features with `
 ## Trackers
 
 - **Combat Tracker:** display racial, on-use trinket, and consumable cooldowns with configurable groups, ordering, text, exclusions, and Masque skinning.
-- **Consumables:** under **Combat Tracker → Consumables**, drag items into order or click an item and then its destination. **On tracker only** filters the editor without losing hidden ranks. **Show only the strongest rank** hides weaker potions and Healthstones. Ordinary Retail Healthstones dim when used in combat; the countdown starts afterward.
+- **Consumables:** under **Combat Tracker → Consumables**, drag visible items into order or click an item and then its destination. Uncheck **Show only items currently on your tracker** to arrange missing items and hidden ranks. **Show only the strongest rank** hides weaker potions and Healthstones. Ordinary Retail Healthstones dim when used in combat; the countdown starts afterward.
 - **Food & Water:** automatically select usable bag refreshments, with mage-food preference, buff-food filtering, optional clickable icons, a separate display, and managed food/water macros.
 - **Bandages:** choose **Create Bandage Macro** under **Combat Tracker → Consumables**. Drag **MQOL Bandage** from General Macros to your bar. It uses your highest-level usable bandage on a living friendly target, otherwise on you.
 - **External Tracker:** choose spells and alerts under **Buff Trackers** on Retail or **External Tracker** on Forever. Show duration icons, play sounds, or both when buffs are applied to you.
