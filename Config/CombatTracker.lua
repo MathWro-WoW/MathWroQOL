@@ -327,13 +327,15 @@ function UI.BuildCombatTracker(parentCategory)
         })
 
     UI.Header(page, "Smart Macros")
-    local function macroButton(label, action, method, status, shown)
+    local function macroButton(label, action, method, flag, description, shown)
+        local feedback
         local function available()
             return consumablesEnabled() and outOfCombat() and (not shown or shown()) and type(tracker[method]) == "function"
         end
         UI.Button(page, label, action, function()
-            local _, message = tracker[method](tracker)
-            status = message
+            local ok, message = tracker[method](tracker)
+            feedback = message
+            if not ok and frameDB("consumables")[flag] then UI.Message(message) end
             UI.Refresh(page)
         end, {
             shown = shown,
@@ -343,14 +345,15 @@ function UI.BuildCombatTracker(parentCategory)
             events = COMBAT_EVENTS,
         })
         UI.Text(page, function()
-            if not outOfCombat() then return "Leave combat to create or update macros." end
-            return status
+            if frameDB("consumables")[flag] then return tracker:GetSmartMacroStatus(flag) end
+            if not outOfCombat() then return "Leave combat to create macros." end
+            return feedback or description
         end, { shown = shown })
     end
 
-    macroButton("Food & Water", "Create Food & Water Macros", "CreateFoodWaterMacros",
+    macroButton("Food & Water", "Create Food & Water Macros", "CreateFoodWaterMacros", "smartFoodWaterMacros",
         "Creates two account-wide General macros. Each follows this character's selection and has no action when that type is off or missing.", trackingFood)
-    macroButton("Bandages", "Create Bandage Macro", "CreateBandageMacro",
+    macroButton("Bandages", "Create Bandage Macro", "CreateBandageMacro", "smartBandageMacro",
         "Creates one General macro that follows this character's highest-level usable bandage. It bandages your living friendly target, or you otherwise.")
 
     setCategory = UI.BuildConsumableOrder(page, tracker.sections.consumables, frameDB("consumables"), CATEGORIES, {

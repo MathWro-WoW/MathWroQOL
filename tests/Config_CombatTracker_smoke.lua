@@ -297,5 +297,28 @@ for _, interface in ipairs({ 120100, 16001 }) do
     local status
     for _, row in ipairs(page.layout.rows) do if row.displayedText == "Created food and water macros." then status = true end end
     assert(status, "macro action feedback must remain visible in the menu")
+
+    -- The next character opens settings without having clicked either Create button.
+    assert(loadfile("Features/CombatTracker/FoodMacros.lua"))("MathWroQOL", addon)
+    local general = {
+        { "MQOL Food", "# MathWroQOL food\n#showtooltip" },
+        { "MQOL Water", "# MathWroQOL water\n#showtooltip" },
+        { "MQOL Bandage", "# MathWroQOL bandage\n#showtooltip" },
+    }
+    function GetNumMacros() return #general, 0 end
+    function GetMacroInfo(i) return general[i][1], 134400, general[i][2] end
+    frame.smartFoodWaterMacros, frame.smartBandageMacro = true, true
+    local function hasStatus(text)
+        for _, row in ipairs(page.layout.rows) do
+            if row.displayedText and row.displayedText:gsub("|r", ""):find(text, 1, true) then return true end
+        end
+    end
+    H.open(page)
+    assert(hasStatus("Active for all characters. MQOL Food") and hasStatus("Active for all characters. MQOL Bandage"),
+        "account macros with empty selections must show as active without another click")
+    table.remove(general, 2)
+    H.open(page)
+    assert(hasStatus("MQOL Water is missing") and hasStatus("Active for all characters. MQOL Bandage"),
+        "a deleted macro must not be reported as active or affect another group")
 end
 print("Config Combat Tracker smoke PASS: client catalogs, ordering, exclusions, merging, and secure food/water actions")

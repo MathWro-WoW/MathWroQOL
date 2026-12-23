@@ -30,6 +30,29 @@ local function findMacros()
     return found, count
 end
 
+function CT:GetSmartMacroStatus(flag)
+    local db = addon.db.combatTracker
+    local frame = db.frames.consumables
+    local found = findMacros()
+    local kinds = flag == "smartFoodWaterMacros" and foodWater or bandages
+    for _, kind in ipairs(kinds) do
+        if found[kind] == false then
+            return macros[kind].name .. " has a name conflict in General Macros. Rename the conflicting macro, then try again."
+        elseif not found[kind] then
+            return macros[kind].name .. " is missing from General Macros. Click Create to restore it."
+        end
+    end
+    if not db.enabled or not frame.enabled then
+        return "Set up for all characters. Enable Combat Tracker and Consumables to resume automatic updates."
+    end
+    local active = "|cff66ff99Active for all characters.|r "
+    if InCombatLockdown() then return active .. "Macro updates resume after combat." end
+    if kinds == foodWater then
+        return active .. "MQOL Food and MQOL Water use this character's supplies. Drag them from General Macros to your bars."
+    end
+    return active .. "MQOL Bandage uses this character's best available bandage. Drag it from General Macros to your bar."
+end
+
 local function macroBody(kind)
     local db = addon.db.combatTracker
     local frame = db.frames.consumables
