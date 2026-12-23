@@ -30,6 +30,19 @@ Validate on each client affected by the change:
 
 The per-feature validation table in [AGENTS.md](../AGENTS.md#per-feature-validation) contains the broader gameplay checklist. Additional cases moved from the README:
 
+### Tracker settings and consumables
+
+- Under **Item Display Order**, verify the compact list matches the tracker except automatic food/water. Drag both ways, deplete an item, and add a missing item. Uncheck **Show only items currently on your tracker** and verify the highlighted description changes and hidden ranks and custom items are available. Click an item, scroll to the opposite end and click its destination. Check long names, rank badges, the insertion line, right-click and outside-drop cancellation, tooltips, recycled Remove buttons, empty categories, Reset Order and `/reload`. Automated coverage: `tests/Config_CombatTracker_smoke.lua`.
+
+- In **Combat Tracker → Consumables**, carry three healing potion variants. Toggle **Show only the strongest rank** and verify one usable potion, correct count, automatic fallback on depletion, and restored ordering when turned off. Check equal-rank fleeting priority, distinct combat effects, a custom item and a level-restricted potion. A built-in ID cannot be added as custom.
+- In Retail combat, use an ordinary Healthstone with charges remaining. It should dim immediately, stay dim after bag updates, then show the actual timer on leaving combat. Check with desaturation on and off, a combat `/reload`, and a Demonic Healthstone separately. Forever stones should keep their normal shared timer.
+- Toggle Food and Water independently. Verify their preferences and macro button disappear only when both are off, retain choices and reject combat-locked actions. Check **Create Food & Water Macros** in General Macros.
+- With both off, click **Create Bandage Macro**. Drag **MQOL Bandage** from General Macros to your bar. Check friendly and self targeting, First Aid eligibility, higher ranks, depletion, combat use and delayed updates, `/reload` and switching characters. Check that deleting the macro or removing its ownership marker prevents automatic replacement.
+- On another character, open **Smart Macros** without clicking Create. Check that existing macros show **Active for all characters** even with empty bags. Delete one and reopen the page to check the recovery message.
+- Click each highlighted tracker in Edit Mode. Try horizontal, vertical and grid, including grid columns and direction changes, then merge and unmerge. Only quantity-bearing sections should offer stack text. Verify text controls follow their own visibility toggles and the selected contributor. Check factory position resets after `/reload` in both Settings and Edit Mode.
+- In **Buff Trackers** (Retail) or **External Tracker** (Forever), check the empty state, enabled count, individual output labels, and silent sound-only warning. Check independent Retail Bloodlust while externals are off.
+- In **Integrations**, deselect vehicle Bar 1 and Holy Priest for Prayer of Mending. Confirm both stay off after `/reload`. In General, test `/cm` and `/wa` with the menu button off.
+
 ### Bounded taint capture
 
 Keep global tracing off (`/console taintLog 0`); level 4 previously crashed the user's client and must not be retried for this investigation. Reload once to load updated diagnostic code, run `/mqoltaint on`, then `/reload` again so the probes precede other MathWroQOL feature initializers. The live capture reproduced the state transition at startup: for the current settings/cache investigation, log out after world entry without waiting for a combat error. Leave other feature settings unchanged. `/mqoltaint` reports status; `/mqoltaint off` stops collection without erasing evidence.
@@ -44,7 +57,7 @@ The callable-default registration correction is covered by `lua tests/Config_Tai
 
 ### Auction House totals
 
-On Retail and Forever, enable **Show Total Incoming** in `/mqol` → General. In All Auctions, compare the totals' coin alignment, spacing, and sold/active styles against the native Buyout Price column. Check that both lines fit beside Refresh and labels stay clear when one amount is zero and the other has all three coin denominations. Sum sold Incoming Amount values once per row. For **Total For Sale**, multiply active commodity prices by their remaining quantities, count non-commodity buyouts once per listing, and exclude bid-only listings. Refresh after a partial sale, a full sale, and mail delivery. On a cold load, any `Loading...` placeholder should be replaced once the item data arrives. Switch to Bids, open an item-specific view, and close/reopen the Auction House. Both lines must appear only in All Auctions and respond to the toggle. Automated coverage: `lua tests/AuctionTotalIncoming_smoke.lua`.
+On Retail and Forever, enable **Show auction totals** in `/mqol` → General. In All Auctions, compare the totals' coin alignment, spacing, and sold/active styles against the native Buyout Price column. Check that both lines fit beside Refresh and labels stay clear when one amount is zero and the other has all three coin denominations. Sum sold Incoming Amount values once per row. For **Total For Sale**, multiply active commodity prices by their remaining quantities, count non-commodity buyouts once per listing, and exclude bid-only listings. Refresh after a partial sale, a full sale, and mail delivery. On a cold load, any `Loading...` placeholder should be replaced once the item data arrives. Switch to Bids, open an item-specific view, and close/reopen the Auction House. Both lines must appear only in All Auctions and respond to the toggle. Automated coverage: `lua tests/AuctionTotalIncoming_smoke.lua`.
 
 ### Hearthstone destination zone
 
@@ -56,7 +69,7 @@ On Retail Arms, check repeated procs in combat, an Ellesmere Buffs row with no o
 
 ### PallyPower auto-hide
 
-On Forever, expand/collapse Other Addon Tweaks, confirm saved integration preferences, enable auto-hide, finish blessings, and remove one. The bar must return for missing or unknown buffs and at the four-minute refresh threshold. Check personal overrides, roster changes, death/resurrection, restricted/PvP state, entering combat while hidden, combat `/reload`, and disable/re-enable. Inspect native aura overlays as well as the secure casting buttons. Automated coverage: `tests/PallyPower_smoke.lua` and `tests/Config_AddonTweaks_smoke.lua`.
+On Forever, expand/collapse Integrations, confirm saved integration preferences, enable auto-hide, finish blessings, and remove one. The bar must return for missing or unknown buffs and at the four-minute refresh threshold. Check personal overrides, roster changes, death/resurrection, restricted/PvP state, entering combat while hidden, combat `/reload`, and disable/re-enable. Inspect native aura overlays as well as the secure casting buttons. Automated coverage: `tests/PallyPower_smoke.lua` and `tests/Config_AddonTweaks_smoke.lua`.
 
 ## Implementation references
 

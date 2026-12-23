@@ -12,59 +12,18 @@ local CATEGORIES = {
     { field = "showHealingPotions", catalog = "healingPotions", label = "Healing Potions", category = "Healing Potion", default = true },
     { field = "showManaPotions", catalog = "manaPotions", label = "Mana Potions", category = "Mana Potion", default = true },
     { field = "showHealthstone", catalog = "healthstone", label = "Healthstone", category = "Healthstone", default = true },
-    { field = "showFood", label = "Food", default = false },
-    { field = "showWater", label = "Water", default = false },
-}
-local LAYOUT_OPTIONS = {
-    { label = "Horizontal", value = "horizontal" },
-    { label = "Vertical", value = "vertical" },
-    { label = "Grid", value = "grid" },
-}
-local GROW_OPTIONS = {
-    { label = "Grow Right", value = "growRight" },
-    { label = "Grow Left", value = "growLeft" },
-    { label = "Grow Down", value = "growDown" },
-    { label = "Grow Up", value = "growUp" },
-    { label = "Center Horiz.", value = "centerH" },
-    { label = "Center Vert.", value = "centerV" },
-}
-local COLUMN_OPTIONS = {
-    { label = "2", value = 2 },
-    { label = "3", value = 3 },
-    { label = "4", value = 4 },
-    { label = "5", value = 5 },
 }
 local COMBAT_EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
-
-local function copyOrder(source)
-    local result = {}
-    for index, value in ipairs(source or {}) do result[index] = value end
-    return result
-end
-
-local function positiveInteger(text)
-    local value = tonumber(text)
-    if not value or value ~= value or value == math.huge
-        or value <= 0 or value ~= math.floor(value) then
-        return nil
-    end
-    return value
-end
 
 local function outOfCombat()
     return not InCombatLockdown()
 end
 
 function UI.BuildCombatTracker(parentCategory)
-    local page = UI.Page(parentCategory, "Combat Tracker")
-    local itemInfo = CreateFrame("Frame")
-    itemInfo:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-    itemInfo:SetScript("OnEvent", function()
-        if SettingsPanel:IsShown() and SettingsPanel:GetCurrentCategory() == page.category then UI.Refresh(page) end
-    end)
-    local selectedItem = 0
+    local main = UI.Page(parentCategory, "Combat Tracker")
+    local page = UI.Page(main.category, "Consumables")
+    local setCategory
     local tracker = addon.combatTracker
-    local macroStatus = "Creates MQOL Food and MQOL Water in General Macros. Updates follow this character's selections after combat."
 
     local function db()
         return addon.db.combatTracker
@@ -72,11 +31,6 @@ function UI.BuildCombatTracker(parentCategory)
 
     local function frameDB(key)
         return db().frames[key]
-    end
-
-    local function consumablesSection()
-        local tracker = addon.combatTracker
-        return tracker and tracker.sections and tracker.sections.consumables
     end
 
     local function trackerEnabled()
@@ -91,16 +45,13 @@ function UI.BuildCombatTracker(parentCategory)
         return sectionEnabled("consumables")
     end
 
-    local function orderAvailable()
-        local section = consumablesSection()
-        return consumablesEnabled() and section ~= nil
-            and type(section.BuildDefaultOrder) == "function"
-            and type(section.CONSUMABLE_IDS) == "table"
-    end
-
-    local function changed()
-        addon:NotifyFeature("combatTracker")
-        UI.Refresh(page)
+    local function changed(key)
+        if key then
+            tracker.sections[key]:RebuildIcons()
+        else
+            addon:NotifyFeature("combatTracker")
+        end
+        UI.Refresh(key == "consumables" and page or main)
     end
 
     local function frameID(key, field)
@@ -109,122 +60,6 @@ function UI.BuildCombatTracker(parentCategory)
 
     local function frameWatch(key)
         return { "combatTracker_enabled", frameID(key, "enabled") }
-    end
-
-    -- The section's static catalog builder returns a fresh order without writes.
-    local function defaultOrder()
-        local section = consumablesSection()
-        if not section or type(section.BuildDefaultOrder) ~= "function" then
-            return {}
-        end
-        return section.BuildDefaultOrder(frameDB("consumables"))
-    end
-
-    local function synchronizedOrder(source)
-        local frame = frameDB("consumables")
-        local section = consumablesSection()
-        if not section or type(section.CONSUMABLE_IDS) ~= "table" then
-            return copyOrder(source)
-        end
-
-        local tracked = {}
-        for _, category in ipairs(CATEGORIES) do
-            if category.catalog and frame[category.field] then
-                for _, id in ipairs(section.CONSUMABLE_IDS[category.catalog] or {}) do
-                    tracked[id] = true
-                end
-            end
-        end
-        for id in pairs(frame.customItems or {}) do
-            tracked[id] = true
-        end
-
-        local existing, result = {}, {}
-        for _, id in ipairs(source or {}) do
-            existing[id] = true
-            if tracked[id] then
-                result[#result + 1] = id
-            end
-        end
-        for id in pairs(tracked) do
-            if not existing[id] then
-                result[#result + 1] = id
-            end
-        end
-        return result
-    end
-
-    local function currentOrder()
-        local saved = frameDB("consumables").itemOrder
-        local source = saved
-        if not source or #source == 0 then
-            source = defaultOrder()
-        end
-        return synchronizedOrder(source)
-    end
-
-    local function selectedIndex(order)
-        if selectedItem == 0 then return nil end
-        for index, id in ipairs(order) do
-            if id == selectedItem then return index end
-        end
-    end
-
-    local function selectedValue()
-        if selectedIndex(currentOrder()) then return selectedItem end
-        return 0
-    end
-
-    local function itemCategory(id)
-        local section = consumablesSection()
-        local catalog = section and section.CONSUMABLE_IDS or {}
-        for _, category in ipairs(CATEGORIES) do
-            if category.catalog then
-                for index, catalogID in ipairs(catalog[category.catalog] or {}) do
-                    if id == catalogID then
-                        local rank
-                        if category.catalog ~= "healthstone" and not addon.isForever then
-                            rank = index % 2 == 1 and 1 or 2
-                        end
-                        return category.category, rank
-                    end
-                end
-            end
-        end
-        return "Custom"
-    end
-
-    local function itemOptions()
-        local options = {}
-        local order = currentOrder()
-        if #order == 0 then
-            return { { value = 0, label = "No items" } }
-        end
-        options[#options + 1] = { value = 0, label = "Select an item" }
-        for index, id in ipairs(order) do
-            local name, link, icon
-            if C_Item and C_Item.GetItemInfo then
-                local info = { C_Item.GetItemInfo(id) }
-                name, link, icon = info[1], info[2], info[10]
-            end
-            local category, rank = itemCategory(id)
-            if not rank and category ~= "Healthstone"
-                and C_TradeSkillUI and C_TradeSkillUI.GetItemCraftedQualityByItemInfo then
-                rank = C_TradeSkillUI.GetItemCraftedQualityByItemInfo(link or id)
-            end
-            local label = tostring(index) .. ". " .. (name or ("Item #" .. tostring(id)))
-                .. " (" .. category .. ")"
-            if rank then
-                label = label .. " |A:Professions-Icon-Quality-12-Tier"
-                    .. tostring(rank) .. "-Small:14:14|a"
-            end
-            options[#options + 1] = {
-                value = id,
-                label = label,
-                icon = icon or 134400,
-            }
-        end
-        return options
     end
 
     local function frameCheckbox(key, field, label, default, extra)
@@ -236,7 +71,8 @@ function UI.BuildCombatTracker(parentCategory)
         for name, value in pairs(extra or {}) do
             config[name] = value
         end
-        UI.Checkbox(page, frameID(key, field), label, default,
+        local target = key == "consumables" and field ~= "desaturateOnCD" and page or main
+        UI.Checkbox(target, frameID(key, field), label, default,
             function()
                 local value = frameDB(key)[field]
                 if value == nil then return default end
@@ -244,14 +80,18 @@ function UI.BuildCombatTracker(parentCategory)
             end,
             function(value)
                 frameDB(key)[field] = value
-                changed()
+                if field == "desaturateOnCD" then
+                    tracker.sections[key]:UpdateCooldowns()
+                else
+                    changed(key)
+                end
             end,
             config)
     end
 
     local function buildSection(key)
-        UI.Header(page, SECTION_NAMES[key])
-        UI.Checkbox(page, frameID(key, "enabled"), "Enable " .. SECTION_NAMES[key], true,
+        UI.Header(main, SECTION_NAMES[key])
+        UI.Checkbox(main, frameID(key, "enabled"), "Enable " .. SECTION_NAMES[key], true,
             function() return frameDB(key).enabled == true end,
             function(value)
                 frameDB(key).enabled = value
@@ -284,7 +124,7 @@ function UI.BuildCombatTracker(parentCategory)
 
         local mergeID = frameID(key, "mergeInto")
 
-        UI.Dropdown(page, mergeID, "Merge into", "none",
+        UI.Dropdown(main, mergeID, "Merge into", "none",
             function()
                 local host = tracker:GetHostKey(key)
                 -- A saved fallback must differ from Standalone so the native setter can clear it.
@@ -307,78 +147,33 @@ function UI.BuildCombatTracker(parentCategory)
                 tooltip = "Merge only into an enabled standalone section. If a saved host is unavailable, this section displays on its own.",
             })
 
-        UI.Dropdown(page, frameID(key, "layout"), "Layout", "horizontal",
-            function() return frameDB(key).layout or "horizontal" end,
-            function(value)
-                frameDB(key).layout = value
-                tracker:LayoutSection(key)
-            end,
-            LAYOUT_OPTIONS,
-            {
-                enabled = function() return sectionEnabled(key) end,
-                guard = function() return sectionEnabled(key) and standalone() end,
-                watch = frameWatch(key),
-                shown = standalone,
-                refresh = true,
-            })
-
-        UI.Dropdown(page, frameID(key, "gridCols"), "Icons per row", 2,
-            function() return tonumber(frameDB(key).gridCols) or 2 end,
-            function(value)
-                frameDB(key).gridCols = value
-                tracker:LayoutSection(key)
-            end,
-            COLUMN_OPTIONS,
-            {
-                enabled = function() return sectionEnabled(key) end,
-                guard = function()
-                    return sectionEnabled(key) and standalone() and frameDB(key).layout == "grid"
-                end,
-                watch = frameWatch(key),
-                shown = function() return standalone() and frameDB(key).layout == "grid" end,
-            })
-
-        UI.Dropdown(page, frameID(key, "growDirection"), "Anchor direction", "growRight",
-            function() return frameDB(key).growDirection or "growRight" end,
-            function(value)
-                frameDB(key).growDirection = value
-                tracker:LayoutSection(key)
-            end,
-            GROW_OPTIONS,
-            {
-                enabled = function() return sectionEnabled(key) end,
-                guard = function() return sectionEnabled(key) and standalone() end,
-                watch = frameWatch(key),
-                shown = standalone,
-            })
-
         frameCheckbox(key, "desaturateOnCD", "Desaturate icon on cooldown", false)
     end
 
-    UI.Header(page, "Combat Tracker")
-    UI.Text(page, "Track racials, trinkets, and consumables. In Blizzard Edit Mode, click a highlighted section for icon and text appearance; merged sections use their host's text controls.")
-    UI.Checkbox(page, "combatTracker_enabled", "Enable Combat Tracker", false,
+    UI.Header(main, "Combat Tracker")
+    UI.Text(main, "Enable the tracker and the sections you want. In Blizzard Edit Mode, click a section to change layout, growth, size and text. For merged icons, click the group and choose Text section.")
+    UI.Checkbox(main, "combatTracker_enabled", "Enable Combat Tracker", false,
         function() return db().enabled == true end,
         function(value)
             db().enabled = value
             changed()
         end)
 
-    UI.Button(page, "Restore default frame positions", "Reset Positions", function()
+    UI.Button(main, "All sections, including hidden ones", "Reset Positions", function()
         tracker:ResetPositions()
     end)
 
     buildSection("racials")
-    UI.Text(page, "Choose which racial abilities to show.")
+    UI.Text(main, "Choose which racial abilities to show.")
     local racials = tracker and tracker.sections and tracker.sections.racials
     for _, entry in ipairs(racials and racials._allRacialNames or {}) do
         local name = entry.name
         if name then
-            UI.Checkbox(page, "combatTracker_racials_hiddenSpells_" .. name, name, true,
+            UI.Checkbox(main, "combatTracker_racials_hiddenSpells_" .. name, name, true,
                 function() return db().racials.hiddenSpells[name] ~= true end,
                 function(value)
                     db().racials.hiddenSpells[name] = not value and true or nil
-                    changed()
+                    changed("racials")
                 end,
                 {
                     enabled = function() return sectionEnabled("racials") end,
@@ -405,8 +200,8 @@ function UI.BuildCombatTracker(parentCategory)
         return sectionEnabled("trinkets")
     end
 
-    UI.Button(page, "Excluded trinket item IDs", "Edit Exclusions", function()
-        UI.Input(page, "Exclude trinket item IDs (comma-separated)", exclusionsText(),
+    UI.Button(main, "Excluded trinket item IDs", "Edit Exclusions", function()
+        UI.Input(main, "Exclude trinket item IDs (comma-separated)", exclusionsText(),
             function(text)
                 if not trinketsEnabled() then
                     return false, "Enable the Trinkets section first."
@@ -419,7 +214,7 @@ function UI.BuildCombatTracker(parentCategory)
                         return false, "Enter positive integer item IDs separated by commas."
                     end
                     for token in trimmed:gmatch("[^,]+") do
-                        local id = positiveInteger(token)
+                        local id = UI.PositiveInteger(token)
                         if not id then
                             return false, "Enter positive integer item IDs separated by commas."
                         end
@@ -427,7 +222,7 @@ function UI.BuildCombatTracker(parentCategory)
                     end
                 end
                 frameDB("trinkets").excludedItems = excluded
-                changed()
+                changed("trinkets")
                 return true
             end,
             { guard = trinketsEnabled })
@@ -436,14 +231,27 @@ function UI.BuildCombatTracker(parentCategory)
         guard = trinketsEnabled,
         watch = frameWatch("trinkets"),
     })
-    UI.Text(page, function()
+    UI.Text(main, function()
         local text = exclusionsText()
         return "Excluded trinkets: " .. (text ~= "" and text or "None")
     end)
 
     buildSection("consumables")
-    frameCheckbox("consumables", "hideIfMissing", "Hide icon if not in inventory", true)
-    UI.Text(page, "Track these consumable types:")
+    UI.Button(main, "Potions, food, macros and item order", "Open Consumables", function()
+        Settings.OpenToCategory(page.category:GetID())
+    end)
+
+    UI.Header(page, "Potions and Healthstones")
+    UI.Text(page, function()
+        if not consumablesEnabled() then return "Enable Combat Tracker and Consumables on the Combat Tracker page to edit these settings." end
+        return "Choose which potions and Healthstones to track. Custom items are managed under Item Display Order."
+    end)
+    frameCheckbox("consumables", "strongestOnly", "Show only the strongest rank", false, {
+        tooltip = "Show the best usable rank in your bags for each potion or Healthstone family. Different combat effects stay separate. Custom items and food are unaffected.",
+    })
+    frameCheckbox("consumables", "hideIfMissing", "Hide missing items", true, {
+        tooltip = "Hide items you don't have. Strongest rank always requires a carried item for built-in potions and Healthstones.",
+    })
     for _, entry in ipairs(CATEGORIES) do
         local category = entry
         UI.Checkbox(page, frameID("consumables", category.field), category.label, category.default,
@@ -452,14 +260,7 @@ function UI.BuildCombatTracker(parentCategory)
                 if value == nil then return category.default end
                 return value == true
             end,
-            function(value)
-                local frame = frameDB("consumables")
-                -- Materialize the old effective order before changing its tracked set.
-                local order = currentOrder()
-                frame[category.field] = value
-                frame.itemOrder = synchronizedOrder(order)
-                changed()
-            end,
+            function(value) setCategory(category.field, value) end,
             {
                 enabled = consumablesEnabled,
                 guard = consumablesEnabled,
@@ -467,33 +268,43 @@ function UI.BuildCombatTracker(parentCategory)
             })
     end
 
+    UI.Header(page, "Food & Water")
+    frameCheckbox("consumables", "showFood", "Food", false)
+    frameCheckbox("consumables", "showWater", "Water", false)
+    local function trackingFood()
+        local frame = frameDB("consumables")
+        return frame.showFood or frame.showWater
+    end
+    local function foodEnabled()
+        return consumablesEnabled() and trackingFood()
+    end
+    local foodOptions = { shown = trackingFood, enabled = foodEnabled, guard = foodEnabled }
+    UI.Text(page, "Mage food takes priority when preferred, then highest required level. Click actions, separate display and macro creation lock in combat.", foodOptions)
     UI.Dropdown(page, frameID("consumables", "foodWaterPreference"),
-        "Same-level food/water preference", "itemLevel",
+        "Prefer when levels match", "itemLevel",
         function() return frameDB("consumables").foodWaterPreference or "itemLevel" end,
         function(value)
             frameDB("consumables").foodWaterPreference = value
-            changed()
+            changed("consumables")
         end,
         {
             { label = "Highest item level", value = "itemLevel" },
             { label = "Most in bags", value = "quantity" },
         },
-        {
-            enabled = consumablesEnabled,
-            guard = consumablesEnabled,
-            watch = frameWatch("consumables"),
-        })
+        foodOptions)
 
-    frameCheckbox("consumables", "preferMageFood", "Prefer mage food and water", false)
+    frameCheckbox("consumables", "preferMageFood", "Prefer mage food and water", false, foodOptions)
     frameCheckbox("consumables", "excludeBuffFood", "Exclude food that grants buffs", false, {
+        shown = trackingFood, enabled = foodEnabled, guard = foodEnabled,
         tooltip = "Only verified restoration-only food effects are eligible. Buff-granting and unrecognized food effects are excluded, including food used by automatic water selection. Explicit Custom Items are unaffected.",
     })
 
     local function secureFoodWaterAvailable()
-        return consumablesEnabled() and outOfCombat()
+        return foodEnabled() and outOfCombat()
     end
 
     frameCheckbox("consumables", "clickableFoodWater", "Click food and water out of combat", false, {
+        shown = trackingFood,
         enabled = secureFoodWaterAvailable,
         guard = secureFoodWaterAvailable,
         events = COMBAT_EVENTS,
@@ -503,149 +314,55 @@ function UI.BuildCombatTracker(parentCategory)
         function() return frameDB("foodWater").enabled == true end,
         function(value)
             frameDB("foodWater").enabled = value
-            changed()
+            tracker:ApplyMergeLayout()
+            changed("consumables")
         end,
         {
             enabled = secureFoodWaterAvailable,
             guard = secureFoodWaterAvailable,
             watch = frameWatch("consumables"),
             events = COMBAT_EVENTS,
-            tooltip = "Enter Blizzard Edit Mode and click MathWroQOL - CT Food & Water to move it and configure its own icon size and text settings.",
+            shown = trackingFood,
+            tooltip = "In Blizzard Edit Mode, click MathWroQOL - Food & Water to change its position, layout, icon size and text.",
         })
 
-    local function macroAvailable()
-        return secureFoodWaterAvailable() and addon.combatTracker ~= nil
-            and type(addon.combatTracker.CreateFoodWaterMacros) == "function"
-    end
-
-    UI.Button(page, "Food and water macros", "Create Smart Macro", function()
-        local _, message = addon.combatTracker:CreateFoodWaterMacros()
-        macroStatus = message
-        UI.Refresh(page)
-    end, {
-        enabled = macroAvailable,
-        guard = macroAvailable,
-        watch = frameWatch("consumables"),
-        events = COMBAT_EVENTS,
-    })
-    UI.Text(page, function() return macroStatus end)
-    UI.Text(page, "Mage priority, when enabled, comes first. Highest required level wins within each group; Most in bags compares total counts at the same level.")
-
-    UI.Header(page, "Item Display Order")
-    UI.Button(page, "Restore the default item order", "Reset Order", function()
-        frameDB("consumables").itemOrder = synchronizedOrder(defaultOrder())
-        changed()
-    end, {
-        enabled = orderAvailable,
-        guard = orderAvailable,
-        watch = frameWatch("consumables"),
-    })
-
-    UI.Dropdown(page, frameID("consumables", "selectedItem"), "Selected item", nil,
-        selectedValue,
-        function(value)
-            selectedItem = tonumber(value) or 0
+    UI.Header(page, "Smart Macros")
+    local function macroButton(label, action, method, flag, description, shown)
+        local feedback
+        local function available()
+            return consumablesEnabled() and outOfCombat() and (not shown or shown()) and type(tracker[method]) == "function"
+        end
+        UI.Button(page, label, action, function()
+            local ok, message = tracker[method](tracker)
+            feedback = message
+            if not ok and frameDB("consumables")[flag] then UI.Message(message) end
             UI.Refresh(page)
-        end,
-        itemOptions,
-        {
-            variableType = "number",
-            enabled = orderAvailable,
-            guard = orderAvailable,
+        end, {
+            shown = shown,
+            enabled = available,
+            guard = available,
             watch = frameWatch("consumables"),
-            events = { "GET_ITEM_INFO_RECEIVED" },
-            refresh = true,
+            events = COMBAT_EVENTS,
         })
-
-    local function canMove(direction)
-        if not orderAvailable() then return false end
-        local order = currentOrder()
-        local index = selectedIndex(order)
-        return index ~= nil and index + direction >= 1 and index + direction <= #order
+        UI.Text(page, function()
+            if frameDB("consumables")[flag] then return tracker:GetSmartMacroStatus(flag) end
+            if not outOfCombat() then return "Leave combat to create macros." end
+            return feedback or description
+        end, { shown = shown })
     end
 
-    local function moveSelected(direction)
-        local order = currentOrder()
-        local index = selectedIndex(order)
-        if not index or index + direction < 1 or index + direction > #order then return end
-        order[index], order[index + direction] = order[index + direction], order[index]
-        frameDB("consumables").itemOrder = order
-        changed()
-    end
+    macroButton("Food & Water", "Create Food & Water Macros", "CreateFoodWaterMacros", "smartFoodWaterMacros",
+        "Creates two account-wide General macros. Each follows this character's selection and has no action when that type is off or missing.", trackingFood)
+    macroButton("Bandages", "Create Bandage Macro", "CreateBandageMacro", "smartBandageMacro",
+        "Creates one General macro that follows this character's highest-level usable bandage. It bandages your living friendly target, or you otherwise.")
 
-    local selectionWatch = {
-        "combatTracker_enabled",
-        frameID("consumables", "enabled"),
-        frameID("consumables", "selectedItem"),
-    }
-    UI.Button(page, "Move selected item earlier", "Move Up", function()
-        moveSelected(-1)
-    end, {
-        enabled = function() return canMove(-1) end,
-        guard = function() return canMove(-1) end,
-        watch = selectionWatch,
-    })
-    UI.Button(page, "Move selected item later", "Move Down", function()
-        moveSelected(1)
-    end, {
-        enabled = function() return canMove(1) end,
-        guard = function() return canMove(1) end,
-        watch = selectionWatch,
-    })
-
-    local function canRemove()
-        if not orderAvailable() or not selectedIndex(currentOrder()) then return false end
-        return itemCategory(selectedItem) == "Custom"
-    end
-
-    UI.Button(page, "Remove selected custom item", "Remove", function()
-        local id = selectedItem
-        local order = currentOrder()
-        local index = selectedIndex(order)
-        if not index then return end
-        local frame = frameDB("consumables")
-        if frame.customItems then frame.customItems[id] = nil end
-        table.remove(order, index)
-        frame.itemOrder = order
-        selectedItem = 0
-        changed()
-    end, {
-        enabled = canRemove,
-        guard = canRemove,
-        watch = selectionWatch,
-    })
-
-    UI.Button(page, "Add a custom item by item ID", "Add", function()
-        UI.Input(page, "Add custom item ID", "", function(text)
-            if not orderAvailable() then
-                return false, "The consumable catalog is unavailable or the section is disabled."
-            end
-            local id = positiveInteger(text)
-            if not id then return false, "Enter a positive integer item ID." end
-            local order = currentOrder()
-            local frame = frameDB("consumables")
-            frame.customItems = frame.customItems or {}
-            frame.customItems[id] = true
-            local found = false
-            for _, existingID in ipairs(order) do
-                if existingID == id then
-                    found = true
-                    break
-                end
-            end
-            if not found then order[#order + 1] = id end
-            frame.itemOrder = synchronizedOrder(order)
-            selectedItem = id
-            changed()
-            return true
-        end, { guard = orderAvailable })
-    end, {
-        enabled = orderAvailable,
-        guard = orderAvailable,
+    setCategory = UI.BuildConsumableOrder(page, tracker.sections.consumables, frameDB("consumables"), CATEGORIES, {
+        enabled = consumablesEnabled,
+        guard = consumablesEnabled,
         watch = frameWatch("consumables"),
-    })
+    }, function() changed("consumables") end)
 
-    UI.Header(page, "Masque")
+    UI.Header(main, "Masque")
     local function masqueAvailable()
         return LibStub ~= nil and LibStub("Masque", true) ~= nil
     end
@@ -653,7 +370,7 @@ function UI.BuildCombatTracker(parentCategory)
         return trackerEnabled() and masqueAvailable()
     end
 
-    UI.Checkbox(page, "combatTracker_masque_enabled", "Enable Masque skinning", false,
+    UI.Checkbox(main, "combatTracker_masque_enabled", "Enable Masque skinning", false,
         function() return db().masque.enabled == true end,
         function(value)
             db().masque.enabled = value
@@ -665,12 +382,12 @@ function UI.BuildCombatTracker(parentCategory)
             watch = { "combatTracker_enabled" },
             events = { "ADDON_LOADED" },
         })
-    UI.Text(page, function()
+    UI.Text(main, function()
         if masqueAvailable() then
             return "When enabled, Masque groups appear under MathWroQOL: CT Racials, CT Trinkets, CT Consumables, and CT Food & Water."
         end
         return "Install the Masque addon to enable icon skinning."
     end)
 
-    return page
+    return main
 end

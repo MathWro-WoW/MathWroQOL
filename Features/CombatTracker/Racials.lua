@@ -94,12 +94,16 @@ local FOREVER_RACIAL_DATA = {
     },
     ["Skyborne"] = {
         { spellID=1259705, name="Read Ley Line" },
-        { spellID=1259686, name="Skysight" },
+        { spellID=1259686, name="Skysight", faction="Horde" },
         { spellID=1259416, name="Walk on Air" },
     },
 }
 
 local RACIAL_DATA = addon.isForever and FOREVER_RACIAL_DATA or RETAIL_RACIAL_DATA
+
+local function availableToPlayer(entry)
+    return not entry.faction or entry.faction == UnitFactionGroup("player")
+end
 
 -- ── Section definition ────────────────────────────────────────────────────────
 
@@ -139,7 +143,7 @@ function racials:RebuildIcons()
     local seen     = {}
     local active   = {}  -- not hidden
     for _, entry in ipairs(spellList) do
-        if not seen[entry.name] and C_SpellBook.IsSpellKnown(entry.spellID) then
+        if not seen[entry.name] and availableToPlayer(entry) and C_SpellBook.IsSpellKnown(entry.spellID) then
             seen[entry.name] = true
             if not db.racials.hiddenSpells[entry.name] then
                 table.insert(active, entry)
@@ -193,7 +197,7 @@ function racials:Initialize()
     local seenNames  = {}
     self._allRacialNames = {}
     for _, entry in ipairs(spellList) do
-        if not seenNames[entry.name] then
+        if not seenNames[entry.name] and availableToPlayer(entry) then
             seenNames[entry.name] = true
             table.insert(self._allRacialNames, { name = entry.name })
         end

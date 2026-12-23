@@ -2,71 +2,79 @@ local _, addon = ...
 local CT = addon.combatTracker
 
 -- ── Known consumable item IDs ─────────────────────────────────────────────────
--- Midnight (12.x) item IDs.  Verify in-game:
---   /script local n=C_Item.GetItemInfo(ITEMID); print(n)
--- Use the options panel "Custom Items" field to add new IDs without code changes.
-local CONSUMABLE_IDS = {
-    combatPotions = {
-        -- Fleeting versions first — prioritised when both are in bags
-        245902,  -- Fleeting Potion of Recklessness (Rank 1)
-        245903,  -- Fleeting Potion of Recklessness (Rank 2)
-        245897,  -- Fleeting Light's Potential (Rank 1)
-        245898,  -- Fleeting Light's Potential (Rank 2)
-        241288,  -- Potion of Recklessness (Rank 1)
-        241289,  -- Potion of Recklessness (Rank 2)
-        241308,  -- Light's Potential (Rank 1)
-        241309,  -- Light's Potential (Rank 2)
-    },
-    healingPotions = {
-        241304,  -- Silvermoon Health Potion (Rank 1)
-        241305,  -- Silvermoon Health Potion (Rank 2)
-    },
-    manaPotions = {
-        -- Fleeting versions first — prioritised when both are in bags
-        245916,  -- Fleeting Lightfused Mana Potion (Rank 1)
-        245917,  -- Fleeting Lightfused Mana Potion (Rank 2)
-        241300,  -- Lightfused Mana Potion (Rank 1)
-        241301,  -- Lightfused Mana Potion (Rank 2)
-    },
-    healthstone = {
-        224464,  -- Demonic Healthstone
-        5512,    -- Healthstone (conjured item)
-    },
-}
+-- Keep display order independent of strength and crafted-quality badges.
+local CONSUMABLE_IDS = { combatPotions = {}, healingPotions = {}, manaPotions = {}, healthstone = {} }
+local FAMILY, STRENGTH = {}, {}
+local ITEM_RANK, FLEETING_OF = {}, {}
+local HEALTHSTONE_CD_SPELLS = {}
 
--- Maps a regular potion item ID to its fleeting equivalent.
--- When both are in bags, only the fleeting version is shown.
-local FLEETING_OF = {
-    [241288] = 245902,  -- Potion of Recklessness R1
-    [241289] = 245903,  -- Potion of Recklessness R2
-    [241308] = 245897,  -- Light's Potential R1
-    [241309] = 245898,  -- Light's Potential R2
-    [241300] = 245916,  -- Lightfused Mana Potion R1
-    [241301] = 245917,  -- Lightfused Mana Potion R2
-}
+local function add(category, family, itemID, strength)
+    local ids = CONSUMABLE_IDS[category]
+    ids[#ids + 1] = itemID
+    FAMILY[itemID], STRENGTH[itemID] = family, strength
+end
 
--- Forever has a distinct catalog. Healthstones use the original shared cooldown;
--- Midnight's Demonic Healthstone has its own cooldown.
-local HEALTHSTONE_CD_SPELLS = { [224464] = 452930, [5512] = 6262 }
 if addon.isForever then
-    CONSUMABLE_IDS = {
-        combatPotions = {
-            -- Combat Frenzy, Spellblasting, Mender's, rage, and offensive potions
-            250938, 250939, 250940, 250941, 250942, 250943,
-            250932, 250933, 250934, 250935, 250936, 250937,
-            250944, 250945, 250946, 250947, 250948, 250949,
-            5631, 5633, 13442, 250952, 250951, 250953,
-        },
-        healingPotions = { 287966, 118, 858, 929, 1710, 3928, 13446, 223913,
-            4596, 247239, 247240, 247241, 247242, 241650 },
-        manaPotions = { 2455, 3385, 3827, 6149, 13443, 13444 },
-        healthstone = { 9421, 19012, 19013, 5510, 19010, 19011, 5509,
-            19008, 19009, 5511, 19006, 19007, 19004, 19005 },
-    }
-    FLEETING_OF = {}
+    local function ranks(category, family, ...)
+        for rank = 1, select("#", ...) do
+            add(category, family, select(rank, ...), rank)
+        end
+    end
+    ranks("combatPotions", "frenzy", 250938, 250939, 250940, 250941, 250942, 250943)
+    ranks("combatPotions", "spellblasting", 250932, 250933, 250934, 250935, 250936, 250937)
+    ranks("combatPotions", "mender", 250944, 250945, 250946, 250947, 250948, 250949)
+    ranks("combatPotions", "rage", 5631, 5633, 13442)
+    for _, id in ipairs({ 250952, 250951, 250953 }) do
+        add("combatPotions", id, id, 1)  -- distinct offensive effects
+    end
+
+    add("healingPotions", "health", 287966, 0)
+    ranks("healingPotions", "health", 118, 858, 929, 1710, 3928, 13446)
+    add("healingPotions", "health", 223913, 0)
+    ranks("healingPotions", "health", 4596, 247239, 247240, 247241, 247242, 241650)
+    ranks("manaPotions", "mana", 2455, 3385, 3827, 6149, 13443, 13444)
+
+    local function stones(tier, base, improved, best)
+        add("healthstone", "stone", base, tier * 3)
+        add("healthstone", "stone", improved, tier * 3 + 1)
+        add("healthstone", "stone", best, tier * 3 + 2)
+    end
+    stones(5, 9421, 19012, 19013)
+    stones(4, 5510, 19010, 19011)
+    stones(3, 5509, 19008, 19009)
+    stones(2, 5511, 19006, 19007)
+    stones(1, 5512, 19004, 19005)
     for _, itemID in ipairs(CONSUMABLE_IDS.healthstone) do
         HEALTHSTONE_CD_SPELLS[itemID] = 6262
     end
+else
+    local function potion(category, family, itemID, rank, fleetingID, strength)
+        add(category, family, itemID, strength or rank)
+        ITEM_RANK[itemID], FLEETING_OF[itemID] = rank, fleetingID
+    end
+    potion("combatPotions", "recklessness", 245902, 2)
+    potion("combatPotions", "recklessness", 245903, 1)
+    potion("combatPotions", "potential", 245897, 1)
+    potion("combatPotions", "potential", 245898, 2)
+    potion("combatPotions", "recklessness", 241288, 2, 245902)
+    potion("combatPotions", "recklessness", 241289, 1, 245903)
+    potion("combatPotions", "potential", 241308, 2, 245898)
+    potion("combatPotions", "potential", 241309, 1, 245897)
+
+    -- Both Concentrated qualities heal more than ordinary Silvermoon R2.
+    potion("healingPotions", "health", 241304, 2)
+    potion("healingPotions", "health", 241305, 1)
+    potion("healingPotions", "health", 271883, 1, nil, 3)
+    potion("healingPotions", "health", 271884, 2, nil, 4)
+
+    potion("manaPotions", "mana", 245916, 2)
+    potion("manaPotions", "mana", 245917, 1)
+    potion("manaPotions", "mana", 241300, 2, 245916)
+    potion("manaPotions", "mana", 241301, 1, 245917)
+
+    add("healthstone", "demonic", 224464, 1)
+    add("healthstone", "stone", 5512, 1)
+    HEALTHSTONE_CD_SPELLS[224464], HEALTHSTONE_CD_SPELLS[5512] = 452930, 6262
 end
 
 -- Food and drink use stable effect spell IDs, rather than localized item names
@@ -144,6 +152,39 @@ local function requestItemData(self, itemID)
     C_Item.RequestLoadItemDataByID(itemID)
 end
 
+local function isStronger(id, current, found)
+    if not current then return true end
+    -- Forever's regular and discolored lines share a slot. Compare their
+    -- level requirements and item levels before breaking ties by catalog rank.
+    if addon.isForever and (FAMILY[id] == "health" or FAMILY[id] == "mana") then
+        local item, best = found[id], found[current]
+        if item.minLevel ~= best.minLevel then return item.minLevel > best.minLevel end
+        if item.itemLevel ~= best.itemLevel then return item.itemLevel > best.itemLevel end
+    end
+    if STRENGTH[id] ~= STRENGTH[current] then return STRENGTH[id] > STRENGTH[current] end
+    if FLEETING_OF[current] == id then return true end
+    if FLEETING_OF[id] == current then return false end
+    return id < current
+end
+
+local function strongestByFamily(self, found)
+    local winners = {}
+    local level = UnitLevel("player")
+    for id, item in pairs(found) do
+        local family = FAMILY[id]
+        if family then
+            local name, _, _, itemLevel, minLevel = C_Item.GetItemInfo(id)
+            if not name then
+                requestItemData(self, id)
+            elseif (minLevel or 0) <= level and C_PlayerInfo.CanUseItem(id) then
+                item.minLevel, item.itemLevel = minLevel or 0, itemLevel or 0
+                if isStronger(id, winners[family], found) then winners[family] = id end
+            end
+        end
+    end
+    return winners
+end
+
 local function matchesEffectSpellName(spellName, referenceSpellIDs)
     if not spellName or not C_Spell or not C_Spell.GetSpellName then return false end
     for _, spellID in ipairs(referenceSpellIDs) do
@@ -152,14 +193,7 @@ local function matchesEffectSpellName(spellName, referenceSpellIDs)
     return false
 end
 
-local function getFoodWaterType(self, itemID, excludeBuffFood)
-    local itemName, _, _, itemLevel, minLevel, _, _, _, _, _, _, classID, subclassID = C_Item.GetItemInfo(itemID)
-    if not itemName then
-        requestItemData(self, itemID)
-        return nil
-    end
-    if classID ~= 0 or subclassID ~= 5 then return nil end
-
+local function getFoodWaterType(itemID, excludeBuffFood)
     local spellName, spellID = C_Item.GetItemSpell(itemID)
     if not spellID then return nil end
     local isHybrid = HYBRID_FOOD_WATER_SPELL_IDS[spellID] == true
@@ -179,10 +213,7 @@ local function getFoodWaterType(self, itemID, excludeBuffFood)
         return nil
     end
 
-    -- Character requirements, not temporary action usability (full health/mana,
-    -- combat, or sitting state), determine which bag items belong in this display.
-    if (minLevel or 0) > UnitLevel("player") or not C_PlayerInfo.CanUseItem(itemID) then return nil end
-    return isFood, isWater, spellID, minLevel or 0, itemLevel or 0
+    return isFood, isWater, spellID
 end
 
 local function isConjuredFood(itemID)
@@ -208,7 +239,41 @@ local function isBetterCandidate(candidate, current, preference)
     if candidate.itemLevel ~= current.itemLevel then
         return candidate.itemLevel > current.itemLevel
     end
+    if candidate.quality ~= current.quality then return candidate.quality > current.quality end
     return candidate.itemID < current.itemID
+end
+
+local function selectBagItems(self, bagItems, frameDb, bandages)
+    local food, water, bandage
+    local level = UnitLevel("player")
+    local refreshments = frameDb.showFood or frameDb.showWater
+    for id, item in pairs(bagItems) do
+        local name, _, _, itemLevel, minLevel, _, _, _, _, _, _, class, subclass = C_Item.GetItemInfo(id)
+        if not name then
+            requestItemData(self, id)
+        elseif class == 0 and ((refreshments and subclass == 5) or (bandages and subclass == 7))
+            and (minLevel or 0) <= level and C_PlayerInfo.CanUseItem(id) then
+            -- Character requirements, not temporary usability at full health or in combat.
+            item.itemID, item.minLevel, item.itemLevel = id, minLevel or 0, itemLevel or 0
+            if subclass == 7 then
+                item.quality = C_TradeSkillUI.GetItemCraftedQualityByItemInfo(id) or 0
+                if isBetterCandidate(item, bandage) then bandage = item end
+            else
+                local isFood, isWater, spellID = getFoodWaterType(id, frameDb.excludeBuffFood)
+                if isFood or isWater then
+                    item.spellID = spellID
+                    item.isMageFood = frameDb.preferMageFood == true and isConjuredFood(id)
+                    if isFood and frameDb.showFood and isBetterCandidate(item, food, frameDb.foodWaterPreference) then
+                        food = item
+                    end
+                    if isWater and frameDb.showWater and isBetterCandidate(item, water, frameDb.foodWaterPreference) then
+                        water = item
+                    end
+                end
+            end
+        end
+    end
+    return food, water, bandage
 end
 
 function consumables:GetIcons()
@@ -229,18 +294,21 @@ local function updateButtons(owner, active)
     while #owner.buttons < #active do
         table.insert(owner.buttons, CT.CreateButton(owner.name))
     end
+    local itemsChanged = false
     for i, btn in ipairs(owner.buttons) do
         local entry = active[i]
-        btn._itemID = entry and entry.itemID
+        local itemID = entry and entry.itemID
+        if owner.onItemsChanged and btn._itemID ~= itemID then itemsChanged = true end
+        btn._itemID = itemID
         btn._category = entry and entry.category
         btn._spellID = entry and entry.spellID
         btn._isFoodWater = entry and entry.showSingleCount == true or false
+        btn._stackCount = entry and (entry.count > 1 or entry.showSingleCount) and entry.count or nil
         if entry then
             btn.icon:SetTexture(entry.icon)
             if btn.countText then
-                local count = entry.count or 0
-                if frameDb.stackCountEnabled ~= false and (count > 1 or entry.showSingleCount) then
-                    btn.countText:SetText(tostring(count))
+                if frameDb.stackCountEnabled ~= false and btn._stackCount then
+                    btn.countText:SetText(tostring(btn._stackCount))
                     btn.countText:Show()
                 else
                     btn.countText:Hide()
@@ -255,26 +323,27 @@ local function updateButtons(owner, active)
     CT:ApplySectionFont(owner.name)
     CT:ApplyCooldownFont(owner.name)
     CT:LayoutSection(CT:GetHostKey(owner.name))
+    if itemsChanged then owner.onItemsChanged() end
 end
 
-function CT:RefreshFoodWater()
+function CT:RefreshConsumableActions()
     local frameDb = addon.db.combatTracker.frames.consumables
-    consumables.foodMacrosPending = frameDb.smartFoodWaterMacros and InCombatLockdown()
+    consumables.macrosPending = (frameDb.smartFoodWaterMacros or frameDb.smartBandageMacro) and InCombatLockdown()
     if self.UpdateFoodActions then self:UpdateFoodActions() end
-    if self.UpdateFoodMacros then self:UpdateFoodMacros() end
+    if self.UpdateConsumableMacros then self:UpdateConsumableMacros() end
 end
 
 -- Full bag scan. Builds active item list and updates button pool.
-function consumables:ScanBags()
+function consumables:ScanBags(includeBandages)
     self.bagScanPending = false
     local db      = addon.db.combatTracker
     local frameDb = db.frames.consumables
 
     if not db.enabled or not frameDb.enabled then
-        self.selectedFood, self.selectedWater = nil, nil
+        self.selectedFood, self.selectedWater, self.selectedBandage = nil, nil, nil
         updateButtons(self, {})
         if db.frames.foodWater then updateButtons(foodWater, {}) end
-        CT:RefreshFoodWater()
+        CT:RefreshConsumableActions()
         return
     end
 
@@ -307,7 +376,8 @@ function consumables:ScanBags()
     -- Scan character bags only. Food and water candidates are evaluated from
     -- their item data after their stacks have been combined.
     local found = {}  -- { [itemID] = { icon, count } }
-    local bagItems = (frameDb.showFood or frameDb.showWater) and {} or nil
+    local bandages = frameDb.smartBandageMacro or includeBandages
+    local bagItems = (frameDb.showFood or frameDb.showWater or bandages) and {} or nil
     for bag = 0, 4 do
         local numSlots = C_Container.GetContainerNumSlots(bag)
         for slot = 1, numSlots do
@@ -323,7 +393,7 @@ function consumables:ScanBags()
                         found[itemID] = { icon = info.iconFileID, count = count }
                     end
                 end
-                if bagItems then
+                if bagItems and not FAMILY[itemID] then
                     local existing = bagItems[itemID]
                     if existing then
                         existing.count = existing.count + count
@@ -335,26 +405,11 @@ function consumables:ScanBags()
         end
     end
 
-    local foodCandidate, waterCandidate
+    local foodCandidate, waterCandidate, bandageCandidate
     if bagItems then
-        for itemID, item in pairs(bagItems) do
-            local isFood, isWater, spellID, minLevel, itemLevel = getFoodWaterType(self, itemID, frameDb.excludeBuffFood)
-            local candidate = (isFood or isWater) and {
-                itemID = itemID, icon = item.icon, count = item.count, spellID = spellID,
-                minLevel = minLevel, itemLevel = itemLevel,
-                isMageFood = frameDb.preferMageFood == true and isConjuredFood(itemID),
-            }
-            if candidate and isFood and frameDb.showFood
-                and isBetterCandidate(candidate, foodCandidate, frameDb.foodWaterPreference) then
-                foodCandidate = candidate
-            end
-            if isWater and frameDb.showWater
-                and isBetterCandidate(candidate, waterCandidate, frameDb.foodWaterPreference) then
-                waterCandidate = candidate
-            end
-        end
+        foodCandidate, waterCandidate, bandageCandidate = selectBagItems(self, bagItems, frameDb, bandages)
     end
-    self.selectedFood, self.selectedWater = foodCandidate, waterCandidate
+    self.selectedFood, self.selectedWater, self.selectedBandage = foodCandidate, waterCandidate, bandageCandidate
 
     -- Build ordered active list using saved itemOrder (or default fallback)
     local active = {}
@@ -375,13 +430,17 @@ function consumables:ScanBags()
         end
     end
 
+    local winners = frameDb.strongestOnly and strongestByFamily(self, found)
     local added = {}
     for _, id in ipairs(order) do
         if tracked[id] and not added[id] then
-            local fleetingID = FLEETING_OF[id]
-            if fleetingID and found[fleetingID] then
-                -- Fleeting version present — suppress the regular one
-            elseif found[id] or showMissing then
+            local include
+            if winners and FAMILY[id] then
+                include = winners[FAMILY[id]] == id
+            else
+                include = (found[id] or showMissing) and not found[FLEETING_OF[id]]
+            end
+            if include then
                 local f = found[id]
                 if not f then
                     local _, _, _, _, _, _, _, _, _, itemIcon = C_Item.GetItemInfo(id)
@@ -447,7 +506,7 @@ function consumables:ScanBags()
     end
     updateButtons(self, active)
     if db.frames.foodWater then updateButtons(foodWater, foodActive) end
-    CT:RefreshFoodWater()
+    CT:RefreshConsumableActions()
     C_Timer.After(0, function() self:UpdateCooldowns() end)
 end
 
@@ -455,11 +514,31 @@ function consumables:RebuildIcons()
     self:ScanBags()
 end
 
--- Refreshes cooldown overlays through engine-owned duration objects.
+-- Ordinary Retail stones lock on use, but their timer starts only after combat.
+-- The item flag also covers a missed cast (e.g. /reload). Never read timer values.
+local function stoneLocked()
+    if not InCombatLockdown() then return false end
+    if consumables.stoneUsed then return true end
+    local _, _, ticking = C_Item.GetItemCooldown(5512)
+    return not issecretvalue(ticking) and ticking == false
+end
+
 local function updateCooldowns(owner)
     for _, btn in ipairs(owner.buttons) do
         if btn:IsShown() and btn._itemID then
-            CT.UpdateButtonCooldownFromSpell(btn, btn._spellID)
+            local locked = not addon.isForever and btn._itemID == 5512 and stoneLocked()
+            if locked then
+                btn.cooldown:Clear()
+                btn.icon:SetDesaturated(addon.db.combatTracker.frames.consumables.desaturateOnCD == true)
+                btn.icon:SetVertexColor(0.4, 0.4, 0.4)
+                btn._stoneDimmed = true
+            else
+                if btn._stoneDimmed then
+                    btn.icon:SetVertexColor(1, 1, 1)
+                    btn._stoneDimmed = nil
+                end
+                CT.UpdateButtonCooldownFromSpell(btn, btn._spellID)
+            end
         end
     end
 end
@@ -487,34 +566,70 @@ function consumables:Initialize()
     if frameDb.hideIfMissing == nil then
         frameDb.hideIfMissing = true
     end
+    -- Old custom entries could override built-in toggles and duplicate order rows.
+    local custom, order = frameDb.customItems, frameDb.itemOrder
+    if custom and next(custom) then
+        local overlap = {}
+        for id in pairs(custom) do
+            if FAMILY[id] then
+                custom[id] = nil
+                overlap[id] = true
+            end
+        end
+        if order and next(overlap) then
+            local write = 1
+            for _, id in ipairs(order) do
+                if overlap[id] ~= false then
+                    order[write] = id
+                    write = write + 1
+                    if overlap[id] then overlap[id] = false end
+                end
+            end
+            for index = write, #order do order[index] = nil end
+        end
+    end
     self.eventFrame = CreateFrame("Frame")
     self.eventFrame:RegisterEvent("BAG_UPDATE")
     self.eventFrame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
     self.eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
+    self.eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
     self.eventFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
     self.eventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
     self.eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     self.eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 
-    self.eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
+    if not addon.isForever then
+        self.eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    end
+    self.eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, spellID)
         local db = addon.db.combatTracker
         local frameDb = db.frames.consumables
         local active = db.enabled and frameDb.enabled
-        if event == "PLAYER_REGEN_DISABLED" then
+        if event == "UNIT_SPELLCAST_SUCCEEDED" then
+            if active and frameDb.showHealthstone and not issecretvalue(spellID)
+                and spellID == 6262 and InCombatLockdown() then
+                self.stoneUsed = true
+                updateCooldowns(self)
+            end
+            return
+        elseif event == "PLAYER_REGEN_DISABLED" then
             if active and frameDb.clickableFoodWater then CT:UpdateFoodActions() end
             return
         elseif event == "PLAYER_REGEN_ENABLED" then
-            if active and (frameDb.clickableFoodWater or frameDb.smartFoodWaterMacros) then
+            self.stoneUsed = nil
+            if active and (frameDb.clickableFoodWater or frameDb.smartFoodWaterMacros or frameDb.smartBandageMacro) then
                 -- Share the next-frame scan with any pending bag or item-data event.
                 self:QueueBagScan()
-            elseif self.foodMacrosPending then
-                CT:RefreshFoodWater()
+                return
+            elseif self.macrosPending then
+                CT:RefreshConsumableActions()
             end
-            return
+            if not active or addon.isForever or not frameDb.showHealthstone then return end
         end
         if not active then return end
 
-        if event == "BAG_UPDATE" or event == "PLAYER_LEVEL_UP" then
+        if event == "BAG_UPDATE" or event == "PLAYER_LEVEL_UP"
+            or (event == "SKILL_LINES_CHANGED" and frameDb.smartBandageMacro) then
             -- BAG_UPDATE and level changes can arrive before item state settles.
             self:QueueBagScan()
         elseif event == "ITEM_DATA_LOAD_RESULT" then
@@ -523,7 +638,8 @@ function consumables:Initialize()
                 self.pendingItems[itemID] = nil
                 if success ~= false then self:QueueBagScan() end
             end
-        elseif event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then
+        elseif event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN"
+            or event == "PLAYER_REGEN_ENABLED" then
             if not self._cdPending then
                 self._cdPending = true
                 C_Timer.After(0, function()
@@ -537,6 +653,7 @@ end
 
 consumables.BuildDefaultOrder = buildDefaultOrder
 consumables.CONSUMABLE_IDS    = CONSUMABLE_IDS
+consumables.ITEM_RANK         = ITEM_RANK
 
 CT:RegisterSection(foodWater)
 CT:RegisterSection(consumables)

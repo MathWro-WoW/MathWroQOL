@@ -51,21 +51,21 @@ Use `SettingType.Checkbox` for booleans and `SettingType.Dropdown` with `values 
 
 ### 3. Save to the correct owner and update the existing surface
 
-Combat Tracker icon dimensions belong to the displayed **host** frame. In merged groups, text preferences still belong to the selected **contributing section**. Extend the existing `getTextKey()` path for text controls instead of writing all merged text settings into the host's DB.
+Combat Tracker layout, growth, grid columns and icon dimensions belong to the displayed **host** frame. Offer directions for the active layout only; preserve legacy centered choices. In merged groups, text preferences belong to the selected **contributing section**. Use `getTextKey()` for text controls. Only Consumables and Food & Water have stack counts. Disable font and size when that text is hidden.
 
 The **Text section** dropdown is transient UI state. Its setter deliberately ignores `fromReset`; otherwise Reset Settings could switch the target to the host before resetting the selected contributor's text controls. Preserve that behavior and refresh through public `LibEditMode:RefreshFrameSettings`.
 
-Use the narrow update already used by the neighboring control: `CT:LayoutSection` for size, `CT:ApplySectionFont` for stack fonts, `CT:ApplyCooldownFont` for cooldown text. The stack-count visibility toggle currently calls its section's `RebuildIcons`. External/Bloodlust setters use their owning `Tracker:Apply()`.
+Use `CT:LayoutSection` for geometry, `CT:ApplySectionFont` for stack fonts and `CT:ApplyCooldownFont` for cooldown text. Stack visibility uses cached counts without scanning bags. External/Bloodlust setters use their owning `Tracker:Apply()`. Register factory positions, not current saved coordinates, so Edit Mode and Settings recovery actions agree after reload.
 
 Keep the setter's enabled/combat guard even when the row has a disabled predicate. UI disabling alone does not protect reset callbacks or direct invocation. For secure external aura icons, update retained addon-owned appearance objects through the existing apply path; leave live aura visibility/duration/text values engine-owned.
 
 ### 4. Preserve discoverability and lifecycle
 
-Users must enable Combat Tracker **and the relevant section**, enter native Edit Mode, and **click** its highlighted selection (for example, **MathWroQOL - CT Consumables**). Dragging moves the anchor; clicking opens its floating settings window. A merged contributor is edited through the host's selection and Text section dropdown.
+Users must enable Combat Tracker **and the relevant section**, enter native Edit Mode, and **click** its highlighted selection (for example, **MathWroQOL - Consumables**). Dragging moves the anchor; clicking opens its floating settings window. A merged contributor is edited through the host's selection and Text section dropdown.
 
 Keep empty anchors selectable: Combat Tracker layout retains an icon-sized footprint with no active items. External/Bloodlust use ordinary preview icons in Edit Mode, including when no real tracked spell is active; preview callbacks must not trigger sound alerts. Let native Edit Mode/library exit handling close selections and dialogs rather than building a second window lifecycle.
 
-Move appearance controls out of `Config.lua` when Edit Mode becomes their owner. Keep enablement, tracked-item/spell choices, and existing layout/merge controls in `/mqol`; preserve saved appearance values across the move.
+Keep enablement, tracked-item/spell choices, desaturation and merging in `/mqol`. Geometry and text have one owner in Edit Mode. Preserve saved keys across moves.
 
 ## Verification
 

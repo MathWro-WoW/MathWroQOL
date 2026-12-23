@@ -78,6 +78,14 @@ function H.load(interfaceVersion, module)
     H.inCombat, H.current, H.popup = false, nil, nil
     H.root, H.openedCategoryID = nil, nil
     H.played, H.redraws = nil, 0
+    local callbacks = {}
+    EventRegistry = {}
+    function EventRegistry:RegisterCallback(event, fn, owner)
+        callbacks[event] = function(...) fn(owner, ...) end
+    end
+    function EventRegistry:TriggerEvent(event, ...)
+        if callbacks[event] then callbacks[event](...) end
+    end
     H.loaded, H.libs, H.items, H.itemRequests = {}, {}, {}, {}
     H.cvars, H.cvarWrites = { SpellQueueWindow = "277", cameraDistanceMaxZoomFactor = "2.0" }, {}
     timers, frames, nextCategory = {}, {}, 0
@@ -186,13 +194,25 @@ function H.load(interfaceVersion, module)
         assert(searchable ~= nil)
         return row("SettingButtonControlTemplate", { name = name, buttonText = buttonText, buttonClick = callback, tooltip = tooltip })
     end
+    ScrollBoxConstants = { RetainScrollPosition = true }
+    local list = { ScrollBox = {} }
     SettingsPanel = {}
     function SettingsPanel:IsShown() return H.current ~= nil end
     function SettingsPanel:GetCurrentCategory() return H.current end
+    function SettingsPanel:GetCurrentLayout() return H.current and H.current.layout end
+    function SettingsPanel:GetSettingsList() return list end
+    function SettingsPanel:RepairDisplay()
+        for _, entry in ipairs(self:GetCurrentLayout().rows) do entry:EvaluateState() end
+    end
     function SettingsPanel:DisplayCategory(cat)
-        H.redraws = (H.redraws or 0) + 1
-        for _, entry in ipairs(cat.layout.rows) do
-            entry:EvaluateState()
+        H.current = cat
+        self:RepairDisplay()
+        list.ScrollBox:Rebuild(false)
+    end
+    function list.ScrollBox:Rebuild(retainScrollPosition)
+        if not retainScrollPosition then H.scrollOffset = 0 end
+        H.redraws = H.redraws + 1
+        for _, entry in ipairs(H.current.layout.rows) do
             if entry.data.setting then entry.data.setting:NotifyUpdate() end
             if entry.template == "MathWroQOLSettingsTextTemplate" then
                 MathWroQOLSettingsTextMixin.Init({
@@ -222,6 +242,8 @@ function H.load(interfaceVersion, module)
         notify(self, name)
     end
     assert(loadfile("Config/Native.lua"))("MathWroQOL", addon)
+    assert(loadfile("Config/ConsumableOrder.lua"))("MathWroQOL", addon)
+    assert(loadfile("Config/BuffHealthColor.lua"))("MathWroQOL", addon)
     assert(loadfile("Config/Simple.lua"))("MathWroQOL", addon)
     addon.SettingsUI.Message = function(message)
         if message then H.messages[#H.messages + 1] = message end
@@ -248,7 +270,6 @@ function H.fire(event, ...)
     end
 end
 function H.open(page)
-    H.current = page.category
     SettingsPanel:DisplayCategory(page.category)
     H.flush()
 end
@@ -295,6 +316,9 @@ function H.catalogs()
     assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
     tracker:RegisterSection({ name = "racials", _allRacialNames = { { name = "Stoneform" }, { name = "Fireblood" } } })
     tracker:RegisterSection({ name = "trinkets" })
+    for _, section in pairs(tracker.sections) do
+        function section:RebuildIcons() self.rebuilds = (self.rebuilds or 0) + 1 end
+    end
     assert(loadfile("Features/ExternalTracker.lua"))("MathWroQOL", addon)
     -- Exercise real catalogs without initializing gameplay displays in a Settings fixture.
     for index = #addon.features, count + 1, -1 do table.remove(addon.features, index) end

@@ -4,73 +4,7 @@ if not ElvUI then return end
 local BuffHealthColor = { name = "buffHealthColor" }
 addon:RegisterFeature(BuffHealthColor)
 
-local BUILTIN_BUFF_ORDER = {
-    "atonement",
-    "lifebloom",
-    "prayerOfMending",
-    "riptide",
-    "beaconOfTheSavior",
-    "renewingMist",
-}
-local DEFAULT_BUFFS = {
-    atonement = {
-        label = "Atonement",
-        spellID = 194384,
-        color = { r = 0.95, g = 0.72, b = 0.22 },
-        allSpecs = false,
-        specs = { [256] = true },
-        validSpecs = { [256] = true },
-    },
-    lifebloom = {
-        label = "Lifebloom",
-        spellID = 33763,
-        color = { r = 0.20, g = 0.85, b = 0.25 },
-        allSpecs = false,
-        specs = { [105] = true },
-        validSpecs = { [105] = true },
-    },
-    prayerOfMending = {
-        label = "Prayer of Mending",
-        spellID = 41635,
-        color = { r = 0.95, g = 0.88, b = 0.42 },
-        allSpecs = false,
-        specs = { [257] = true },
-        validSpecs = { [256] = true, [257] = true },
-    },
-    riptide = {
-        label = "Riptide",
-        spellID = 61295,
-        color = { r = 0.16, g = 0.62, b = 0.95 },
-        allSpecs = false,
-        specs = { [264] = true },
-        validSpecs = { [264] = true },
-    },
-    beaconOfTheSavior = {
-        label = "Beacon of the Savior",
-        spellID = 1244893,
-        color = { r = 1.00, g = 0.78, b = 0.50 },
-        allSpecs = false,
-        specs = { [65] = true },
-        validSpecs = { [65] = true },
-    },
-    renewingMist = {
-        label = "Renewing Mist",
-        spellID = 448430,
-        color = { r = 0.35, g = 0.92, b = 0.70 },
-        allSpecs = false,
-        specs = { [270] = true },
-        validSpecs = { [270] = true },
-    },
-}
-
-local DEFAULT_FRAMES = {
-    player = false,
-    target = false,
-    party  = true,
-    raid1  = true,
-    raid2  = true,
-    raid3  = true,
-}
+local buffProfiles = addon.buffHealthColorProfiles
 
 local E = ElvUI[1]
 local UF = E and E:GetModule("UnitFrames", true)
@@ -82,79 +16,19 @@ local hooksRegistered = false
 local specEventFrame
 local scanExistingHealthBars
 
-local function copyColor(color, fallback)
-    color = color or fallback or {}
-    return {
-        r = color.r or 1,
-        g = color.g or 1,
-        b = color.b or 1,
-    }
-end
-
-local function copyFrames(frames)
-    frames = frames or DEFAULT_FRAMES
-    return {
-        player = frames.player == true,
-        target = frames.target == true,
-        party  = frames.party == true,
-        raid1  = frames.raid1 == true,
-        raid2  = frames.raid2 == true,
-        raid3  = frames.raid3 == true,
-    }
-end
-
-local function copySpecs(specs)
-    local copy = {}
-    for specID, enabled in pairs(specs or {}) do
-        copy[tonumber(specID) or specID] = enabled == true
-    end
-    return copy
-end
-
 local function getDb()
     return addon.db and addon.db.buffHealthColor
 end
 
-local function ensureProfileDefaults(profile, key)
-    local default = DEFAULT_BUFFS[key]
-    if default then
-        if profile.enabled == nil then profile.enabled = key == "atonement" end
-        if not profile.label then profile.label = default.label end
-        if not profile.spellID then profile.spellID = default.spellID end
-        if not profile.color then profile.color = copyColor(default.color) end
-        if not profile.frames then profile.frames = copyFrames(DEFAULT_FRAMES) end
-        if profile.allSpecs == nil then profile.allSpecs = default.allSpecs == true end
-        if not profile.specs then profile.specs = copySpecs(default.specs) end
-        profile.validSpecs = copySpecs(default.validSpecs)
-    else
-        if profile.enabled == nil then profile.enabled = true end
-        if not profile.label then profile.label = "Spell " .. tostring(profile.spellID or key) end
-        if not profile.color then profile.color = copyColor(DEFAULT_BUFFS.atonement.color) end
-        if not profile.frames then profile.frames = copyFrames(DEFAULT_FRAMES) end
-        if profile.allSpecs == nil then profile.allSpecs = true end
-        if not profile.specs then profile.specs = {} end
-    end
-end
-
-local function ensureDbShape()
+local function initCustomProfiles()
     local db = getDb()
     if not db then return nil end
-
-    if type(db.buffs) ~= "table" then db.buffs = {} end
-    if type(db.customOrder) ~= "table" then db.customOrder = {} end
-
-    for _, key in ipairs(BUILTIN_BUFF_ORDER) do
-        if type(db.buffs[key]) ~= "table" then db.buffs[key] = {} end
-        ensureProfileDefaults(db.buffs[key], key)
-    end
-
     for _, key in ipairs(db.customOrder) do
-        if type(db.buffs[key]) == "table" then
-            ensureProfileDefaults(db.buffs[key], key)
+        local profile = db.buffs[key]
+        if type(profile) == "table" and not buffProfiles.defaults[key] then
+            buffProfiles.InitCustom(profile, key)
         end
     end
-
-    db.selectedBuff = db.selectedBuff or "atonement"
     return db
 end
 
@@ -205,16 +79,16 @@ local function getCurrentSpecID()
     return tonumber(specID)
 end
 
-local function profileMatchesCurrentSpec(profile)
-    if not profile then return false end
+local function profileMatchesCurrentSpec(key, profile)
     local specID = getCurrentSpecID()
     if not specID then return true end
 
-    if profile.validSpecs and not (profile.validSpecs[specID] == true or profile.validSpecs[tostring(specID)] == true) then
+    local validSpecs = (buffProfiles.defaults[key] or profile).validSpecs
+    if validSpecs and not (validSpecs[specID] == true or validSpecs[tostring(specID)] == true) then
         return false
     end
 
-    if not profile.validSpecs and profile.allSpecs == true then return true end
+    if not validSpecs and profile.allSpecs == true then return true end
 
     local specs = profile.specs
     if type(specs) ~= "table" then return true end
@@ -223,7 +97,7 @@ local function profileMatchesCurrentSpec(profile)
 end
 
 local function forEachProfile(db, callback)
-    for _, key in ipairs(BUILTIN_BUFF_ORDER) do
+    for _, key in ipairs(buffProfiles.order) do
         local profile = db.buffs and db.buffs[key]
         if profile and callback(key, profile) then return true end
     end
@@ -241,9 +115,9 @@ local function rebuildActiveProfiles(db)
 
     if not db or not db.enabled then return end
 
-    forEachProfile(db, function(_, profile)
+    forEachProfile(db, function(key, profile)
         local spellID = tonumber(profile.spellID)
-        if profile.enabled and spellID and profileMatchesCurrentSpec(profile) then
+        if profile.enabled and spellID and profileMatchesCurrentSpec(key, profile) then
             table.insert(activeProfiles, profile)
         end
     end)
@@ -428,7 +302,7 @@ local function getFrameUnit(frame)
 end
 
 local function getSelectedProfileLabel(frame, unit)
-    local db = ensureDbShape()
+    local db = getDb()
     if not db or not db.buffs then return "none" end
 
     local labels = {}
@@ -488,7 +362,7 @@ local function setSpecEventEnabled(enabled)
         if not specEventFrame then
             specEventFrame = CreateFrame("Frame")
             specEventFrame:SetScript("OnEvent", function()
-                rebuildActiveProfiles(ensureDbShape())
+                rebuildActiveProfiles(getDb())
                 refreshAll()
             end)
         end
@@ -515,7 +389,7 @@ local function registerHooks()
 end
 
 local function printDebugForUnit(unit)
-    local db = ensureDbShape()
+    local db = getDb()
     if not db or not db.enabled then
         debugPrint("feature disabled")
         return
@@ -556,7 +430,7 @@ function addon.DebugBuffHealthColor(message)
 end
 
 function BuffHealthColor:Initialize()
-    local db = ensureDbShape()
+    local db = initCustomProfiles()
     if not db or not db.enabled then return end
 
     rebuildActiveProfiles(db)
@@ -567,7 +441,7 @@ function BuffHealthColor:Initialize()
 end
 
 function BuffHealthColor:Apply()
-    local db = ensureDbShape()
+    local db = getDb()
     rebuildActiveProfiles(db)
 
     if not db or not db.enabled then

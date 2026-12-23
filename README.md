@@ -1,13 +1,13 @@
 # MathWro QOL
 
-Quality-of-life tweaks for WoW Retail and WoW Forever. Configure features with `/mqol`; adjust tracker position and appearance in Blizzard Edit Mode. Client-exclusive features appear only on the relevant client.
+Quality-of-life tweaks for WoW Retail and WoW Forever. Configure features with `/mqol`. Click an enabled tracker in Blizzard Edit Mode to change its layout, size and text, or drag to move it. Tracker settings are shared across characters and layouts on the same client.
 
 ## General
 
 - **Game Menu:** resize and drag the Escape menu, with a position reset.
-- **Cooldown Manager shortcuts:** add a Game Menu button and optional slash-command shortcuts.
+- **Cooldown Manager shortcuts:** enable the Game Menu button, `/wa` and `/cm` independently.
 - **Auction House filters:** automatically enable current-expansion and usable-item filters.
-- **Auction House totals:** enable **Show Total Incoming** in `/mqol` → **General** to see pending sale proceeds and the separate total buyout price of active listings beside Refresh in All Auctions.
+- **Auction House totals:** enable **Show auction totals** in General to see pending proceeds and active buyouts beside Refresh in All Auctions.
 - **Hearthstone destination:** show the destination zone in its tooltip after observing a bind at an inn.
 - **Combat logging:** automatically log selected instance types, with optional maximum-level gating.
 - **Camera distance:** optionally restore the client's maximum camera zoom.
@@ -18,11 +18,13 @@ Quality-of-life tweaks for WoW Retail and WoW Forever. Configure features with `
 ## Trackers
 
 - **Combat Tracker:** display racial, on-use trinket, and consumable cooldowns with configurable groups, ordering, text, exclusions, and Masque skinning.
+- **Consumables:** under **Combat Tracker → Consumables**, drag visible items into order or click an item and then its destination. Uncheck **Show only items currently on your tracker** to arrange missing items and hidden ranks. **Show only the strongest rank** hides weaker potions and Healthstones. Ordinary Retail Healthstones dim when used in combat; the countdown starts afterward.
 - **Food & Water:** automatically select usable bag refreshments, with mage-food preference, buff-food filtering, optional clickable icons, a separate display, and managed food/water macros.
-- **External Tracker:** show duration icons, play selected sounds, or both when configured buffs are applied to you. Available spells depend on the client.
+- **Bandages:** choose **Create Bandage Macro** under **Combat Tracker → Consumables**. Drag **MQOL Bandage** from General Macros to your bar. It uses your highest-level usable bandage on a living friendly target, otherwise on you.
+- **External Tracker:** choose spells and alerts under **Buff Trackers** on Retail or **External Tracker** on Forever. Show duration icons, play sounds, or both when buffs are applied to you.
 - **Bloodlust Tracker — Retail:** independently track Bloodlust variants and drums with a duration icon.
 
-## Other Addon Tweaks
+## Integrations
 
 - **ElvUI:** keep selected action bars visible during vehicle/override states and color health bars for configured player-cast buffs.
 - **EllesmereUI:** keep selected action bars visible during vehicle/override states and add precise Unlock Mode nudge controls.

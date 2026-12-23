@@ -155,6 +155,7 @@ function Diagnostics:Apply()
                 ellesmereNudge = db.editModeNudge.ellesmereEnabled,
                 vehicleBar = db.vehicleBar.enabled,
                 foodMacros = db.combatTracker.frames.consumables.smartFoodWaterMacros,
+                bandageMacro = db.combatTracker.frames.consumables.smartBandageMacro,
             },
             initial = snapshot(),
             probes = {},

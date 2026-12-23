@@ -44,7 +44,7 @@ C_Item = {
         local item = items[itemID]
         if not item or not item.cached then return nil end
         return "Item " .. itemID, nil, nil, item.itemLevel, item.minLevel, nil, nil, nil,
-            nil, 100000 + itemID, nil, 0, 5
+            nil, 100000 + itemID, nil, 0, item.subclass or 5
     end,
     GetItemSpell = function(itemID)
         local item = items[itemID]
@@ -131,6 +131,10 @@ function CreateFrame(_, _, _, template)
     end
     local frame = { events = {} }
     function frame:RegisterEvent(event) self.events[event] = true end
+    function frame:RegisterUnitEvent(event, unit)
+        assert(unit == "player")
+        self:RegisterEvent(event)
+    end
     function frame:UnregisterEvent(event) self.events[event] = nil end
     function frame:UnregisterAllEvents() self.events = {} end
     function frame:SetScript(_, handler) self.onEvent = handler end
@@ -284,10 +288,19 @@ assert(section.buttons[1]._category == "custom" and section.buttons[1].countShow
 consumablesFrameDb.customItems = {}
 consumablesFrameDb.itemOrder = {}
 
+-- Old custom entries can duplicate catalog IDs, even with their categories disabled.
+consumablesFrameDb.customItems = { [241304] = true, [5512] = true, [9000] = true }
+consumablesFrameDb.itemOrder = { 241304, 9000, 241304, 5512, 5512 }
+section:Initialize()
+assert(not consumablesFrameDb.customItems[241304] and not consumablesFrameDb.customItems[5512]
+    and consumablesFrameDb.customItems[9000]
+    and table.concat(consumablesFrameDb.itemOrder, ",") == "241304,9000,5512",
+    "login must remove catalog overlaps before settings open and keep the first saved position")
+consumablesFrameDb.customItems, consumablesFrameDb.itemOrder = {}, {}
+
 -- Uncached food is requested once and becomes eligible through ITEM_DATA_LOAD_RESULT.
 defineItem(700, 1129, 30, 70, true, false)
 setBags({ { itemID = 700, iconFileID = 100700, stackCount = 6 } })
-section:Initialize()
 section:ScanBags()
 assert(requested[700] == 1 and not section.buttons[1]:IsShown(),
     "uncached bag food must request data and remain hidden until data is available")
@@ -511,6 +524,80 @@ assert(#section:GetIcons() == 2 and #foodWater:GetIcons() == 0,
     "turning separate display off must return food/water to the original group without duplicates")
 selectionDb.customItems, selectionDb.itemOrder = {}, {}
 
+local function assertIcons(expected, message)
+    local ids = {}
+    for _, button in ipairs(section:GetIcons()) do ids[#ids + 1] = button._itemID end
+    local actual = table.concat(ids, ",")
+    assert(actual == expected, message .. ": " .. actual)
+end
+
+-- Concentrated R1 beats ordinary R2 despite its lower item level. A pending
+-- stronger rank must not displace a usable potion until its data arrives.
+selectionDb.showHealingPotions, selectionDb.strongestOnly = true, true
+selectionDb.hideIfMissing = false
+selectionDb.customItems = { [9000] = true }
+selectionDb.itemOrder = { 241305, 9000, 241304, 271884, 271883 }
+defineItem(241305, 1234768, 31, 278)
+defineItem(241304, 1234768, 31, 295)
+defineItem(271883, 1295247, 31, 278)
+defineItem(271884, 1295247, 31, 295, true, false)
+setBags({ { itemID = 241305, stackCount = 20 }, { itemID = 241304, stackCount = 3 },
+    { itemID = 271883, stackCount = 2 }, { itemID = 271884, stackCount = 1 },
+    { itemID = 800, stackCount = 2 } }, { { itemID = 271883, stackCount = 3 } })
+local orderUpdates = {}
+section.onItemsChanged = function()
+    local button = section.buttons[2]
+    orderUpdates[#orderUpdates + 1] = button and button._itemID or 0
+end
+section:ScanBags()
+section:ScanBags()
+assertIcons("9000,271883,800", "strongest-only must preserve custom placeholders, order and automatic food")
+assert(requested[271884] == 1 and section.buttons[2].count == "5" and section.buttons[2].countShown,
+    "only the selected rank's stacks should count while a stronger rank is pending")
+items[271884].cached = true
+eventFrame:onEvent("ITEM_DATA_LOAD_RESULT", 271884, true)
+flushTimers()
+assertIcons("9000,271884,800", "item data should promote the strongest carried rank")
+assert(not section.buttons[2].countShown, "a single potion must not retain an earlier rank's stack count")
+setBags({ { itemID = 241305, stackCount = 20 }, { itemID = 241304, stackCount = 3 } })
+eventFrame:onEvent("BAG_UPDATE")
+flushTimers()
+assertIcons("9000,241304", "depleted concentrated potions should fall back to ordinary R2")
+setBags({})
+section:ScanBags()
+assertIcons("9000", "no carried rank must mean no built-in placeholder")
+assert(table.concat(orderUpdates, ",") == "271883,271884,241304,0",
+    "the order editor must see the completed rank changes and depletion, not identical bag scans")
+section.onItemsChanged = nil
+selectionDb.strongestOnly = false
+section:ScanBags()
+assertIcons("241305,9000,241304,271884,271883", "normal mode must restore all missing icons in saved order")
+
+selectionDb.customItems, selectionDb.itemOrder = {}, {}
+selectionDb.showFood, selectionDb.showWater, selectionDb.showHealingPotions = false, false, false
+selectionDb.showCombatPotions, selectionDb.showManaPotions, selectionDb.showHealthstone = true, true, true
+selectionDb.hideIfMissing, selectionDb.strongestOnly = true, true
+local retailBag = {}
+for _, id in ipairs({ 245903, 241288, 245898, 241308, 245916, 241300, 241301, 224464, 5512 }) do
+    defineItem(id, id + 1, 31, 295)
+    retailBag[#retailBag + 1] = { itemID = id, stackCount = 1 }
+end
+setBags(retailBag)
+C_Item.IsUsableItem = function() return false, false end
+section:ScanBags()
+assertIcons("245898,241288,245916,224464,5512",
+    "quality must beat fleeting, fleeting must win ties, and distinct effects and stones must survive")
+items[245916].usable = false
+section:ScanBags()
+assertIcons("245898,241288,241300,224464,5512", "ineligible fleeting must not hide a usable regular potion")
+items[245916].usable = true
+selectionDb.strongestOnly = false
+section:ScanBags()
+assertIcons("245903,245898,241288,245916,241301,224464,5512",
+    "normal mode must suppress only the regular counterpart of a carried fleeting rank")
+C_Item.IsUsableItem = originalIsUsableItem
+flushTimers()
+
 -- Forever uses a separate verified catalog and retains item-spell cooldowns.
 eventFrame:UnregisterAllEvents()
 addon.isForever = true
@@ -539,6 +626,31 @@ section:ScanBags()
 assert(section.buttons[1] and section.buttons[1]._itemID == 9421 and section.buttons[1]._spellID == 6262,
     "Forever Healthstone ranks must use the shared Healthstone cooldown")
 
+frameDb.strongestOnly, frameDb.hideIfMissing = true, false
+frameDb.showCombatPotions, frameDb.showHealingPotions, frameDb.showManaPotions = true, true, true
+frameDb.itemOrder = {}
+local foreverBag = {}
+for _, id in ipairs({ 250938, 250940, 250932, 250933, 250944, 5631, 5633, 250952, 250951, 250953,
+    118, 858, 929, 1710, 2455, 3385, 9421, 19012, 19013, 19011, 5512 }) do
+    defineItem(id, id + 1, 1, 1)
+    foreverBag[#foreverBag + 1] = { itemID = id, stackCount = 1 }
+end
+items[929].minLevel, items[929].itemLevel = 12, 22
+items[858].minLevel, items[858].itemLevel = 3, 25
+items[1710].minLevel = playerLevel + 1
+items[3385].itemLevel = 15
+setBags(foreverBag)
+section:ScanBags()
+assertIcons("250940,250933,250944,5633,250952,250951,250953,929,3385,19013",
+    "Forever must select one eligible health and mana potion, one per combat effect and the improved stone")
+assert(section.buttons[10]._spellID == 6262, "improved Healthstones must retain their shared cooldown")
+items[929].usable = false
+setBags({ { itemID = 118 }, { itemID = 858 }, { itemID = 929 }, { itemID = 1710 }, { itemID = 5512 } })
+section:ScanBags()
+assertIcons("858,5512", "Forever should fall back past locked and unusable potions and retain the base stone")
+frameDb.showCombatPotions, frameDb.showHealingPotions, frameDb.showManaPotions = false, false, false
+frameDb.strongestOnly, frameDb.hideIfMissing = false, true
+
 -- A real bag scan publishes to both food extensions. Combat exit shares the
 -- pending bag refresh and only clears macro commands when disabled in combat.
 local function fire(event)
@@ -551,7 +663,7 @@ local macros = {
     { "MQOL Water", "# MathWroQOL water\n#showtooltip" },
 }
 local reads = 0
-function GetNumMacros() reads = reads + 1; return 2, 0 end
+function GetNumMacros() reads = reads + 1; return #macros, 0 end
 function GetMacroInfo(index) return macros[index][1], 134400, macros[index][2] end
 function EditMacro(index, _, _, body)
     assert(not combat, "never update a macro in combat")
@@ -607,4 +719,59 @@ assert(exitScans == 1 and coalescedScans == 1 and coalescedMacroReads == 1,
     ("combat exit must publish one shared scan, even with a bag event (alone=%d, with bags=%d, macro passes=%d)")
         :format(exitScans, coalescedScans, coalescedMacroReads))
 
-print("CombatTracker consumables food/water smoke test: PASS")
+Constants = { MacroConsts = { MAX_ACCOUNT_MACROS = 3 } }
+function CreateMacro(name, icon, body, perCharacter)
+    assert(not combat and not perCharacter)
+    macros[#macros + 1] = { name, body }
+    return #macros
+end
+C_TradeSkillUI = { GetItemCraftedQualityByItemInfo = function(id) return items[id].quality end }
+frameDb.enabled, frameDb.showFood, frameDb.showWater = true, false, false
+frameDb.clickableFoodWater, frameDb.smartFoodWaterMacros = false, false
+defineItem(1251, 746, 1, 5)
+defineItem(2581, 1159, 1, 10, true, false)
+defineItem(3530, 3267, 1, 15, false)
+defineItem(3531, 3268, playerLevel + 1, 20)
+for _, id in ipairs({ 1251, 2581, 3530, 3531 }) do items[id].subclass = 7 end
+setBags({ { itemID = 1251 }, { itemID = 2581 }, { itemID = 3530 }, { itemID = 3531 }, { itemID = 800 } })
+assert(CT:CreateBandageMacro())
+assert(macros[3][2]:find("item:1251", 1, true) and requested[2581] and #section:GetIcons() == 0,
+    "select a usable bandage immediately, without adding a tracker icon or waiting for locked ranks")
+items[2581].cached = true
+eventFrame:onEvent("ITEM_DATA_LOAD_RESULT", 2581, true)
+flushTimers()
+assert(macros[3][2]:find("item:2581", 1, true), "late data must upgrade the selected bandage")
+items[3530].usable = true
+fire("SKILL_LINES_CHANGED")
+flushTimers()
+assert(macros[3][2]:find("item:3530", 1, true), "gaining First Aid skill must unlock the better bandage")
+combat = true
+setBags({ { itemID = 1251 } })
+fire("BAG_UPDATE")
+flushTimers()
+assert(macros[3][2]:find("item:3530", 1, true), "leave the current macro alone during combat")
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+flushTimers()
+assert(macros[3][2]:find("item:1251", 1, true), "bandages alone must refresh on combat exit")
+setBags({})
+fire("BAG_UPDATE")
+flushTimers()
+assert(not macros[3][2]:find("/use", 1, true), "depletion must clear stale bandage commands")
+
+eventFrame:UnregisterAllEvents()
+addon.isForever = false
+assert(loadfile("Features/CombatTracker/Consumables.lua"))("MathWroQOL", addon)
+section:Initialize()
+items[2581].itemLevel, items[2581].quality, items[1251].quality = 5, 2, 1
+setBags({ { itemID = 1251, stackCount = 10 }, { itemID = 2581 } })
+section:ScanBags()
+assert(macros[3][2]:find("item:2581", 1, true), "prefer crafted quality over quantity on equal-level bandages")
+combat = true
+frameDb.enabled = false
+section:ScanBags()
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+flushTimers()
+assert(not macros[3][2]:find("/use", 1, true), "disabling in combat must clear the bandage action on exit")
+print("CombatTracker consumables food/water and bandages smoke test: PASS")
