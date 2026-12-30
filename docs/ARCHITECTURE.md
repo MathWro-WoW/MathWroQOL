@@ -12,7 +12,7 @@ When adding or moving controls into the floating Edit Mode window, read [Edit Mo
 - Retail target: `120100` (Midnight 12.1.0) in `MathWroQOL.toc`. Forever target: `16001` (1.60.1) in `MathWroQOL_Camelot.toc`. **Single value per TOC only** — do not combine the clients into a comma-separated interface list.
 - The fallback TOC basename must match the addon folder (`MathWroQOL/MathWroQOL.toc`); client-specific manifests use recognized suffixes such as `MathWroQOL_Camelot.toc`. Do not rename the addon folder independently.
 - Any hardcoded addon name strings (e.g. `ADDON_LOADED` checks) must use `"MathWroQOL"`.
-- Optional addon integrations are declared via `## OptionalDeps:` so ElvUI, EllesmereUI modules, Masque, CooldownManagerCentered, and PallyPower load first when present.
+- Optional addon integrations are declared via `## OptionalDeps:` so ElvUI, EllesmereUI modules, Masque, CooldownManagerCentered, PallyPower and RXPGuides load first when present.
 - The settings subtitle reads `## Version:` through `C_AddOns.GetAddOnMetadata`; keep the release version in the TOC rather than duplicating it in Config.lua.
 - Forever is a Mainline-family game type (`Camelot`, with `Forever` as a client alias), not a Classic API client. The base TOC remains Retail's fallback; the suffixed TOC is selected by Forever. Keep both file lists and all metadata except `Interface` synchronized. BigWigs Packager `@v2` discovers both TOCs and advertises both game versions without a second release job.
 - `Core.lua` sets `addon.isForever` from the interface band `16000 <= interface < 17000`. Do not distinguish the clients with `WOW_PROJECT_ID`: both report Mainline. Do not use `interface >= 100000` to select modern APIs.
@@ -118,6 +118,7 @@ Four surfaces to wire:
 | Hearthstone Destination Zone | `HearthstoneZone.lua` | `hearthstoneZone` | Opt-in, character-specific bind-zone capture and ordinary Hearthstone tooltip enhancement on Retail and Forever |
 | Combat Log | `CombatLog.lua` | `combatLog` | Auto-starts/stops combat logging by instance type and level cap |
 | PallyPower auto-hide | `PallyPower.lua` | `pallyPower` | Forever-only opt-in visibility of your assigned blessings; secure combat-show driver and fresh nonsecret out-of-combat confirmation |
+| RestedXP | `RestedXP.lua` | `restedXP` | Forever-only quest log highlights for missing or past turn-ins |
 | Camera Distance | `CVarSettings.lua` | `cameraDistance` | When enabled, checks `cameraDistanceMaxZoomFactor` on each login and restores `2.6` on Retail or `3.4` on Forever, selected via `addon.isForever`; enabling applies immediately, disabling leaves the CVar untouched |
 | Spell Queue Window | `CVarSettings.lua` | `spellQueueWindow` | Never writes a value until explicitly enabled; first activation captures the current queue window, and later logins restore that captured or subsequently user-selected value |
 | Edit Mode Nudge | `EditModeNudge.lua` | `editModeNudge` | Provider-split arrow buttons + coordinate display: `enabled` covers native Edit Mode/LibEditMode; `ellesmereEnabled` covers EllesmereUI Unlock Mode and is disabled by default |
@@ -272,6 +273,12 @@ Bloodlust registration stops after the shared External Tracker on Forever; no Bl
 
 Retail API baseline: [12.1.5.70448 SharedTraitsDocumentation](https://github.com/Gethe/wow-ui-source/blob/b9be9379719047977fca4dba1bb1d9988e8840b3/Interface/AddOns/Blizzard_APIDocumentationGenerated/SharedTraitsDocumentation.lua) defines `CONFIG_COMMIT_FAILED(configID)` and the readiness and staged-change queries.
 
+## RestedXP quest log
+
+`restedXP.enabled` defaults off. Forever only. Installed RXPGuides **v4.11.48** exposes the engine via `AceAddon-3.0:GetAddon("RXPGuides", true)`, not the guide registration table. Use `currentGuide`, `GetGuideProgress()` and `QuestLog.lua`'s `orphans:ScanRouteQuests` for filtered steps, quest IDs, sticky steps and linked chapters. Count previous chapters only when the group's default route reaches the current guide. A current or future turn-in wins over any earlier one. Unresolved links qualify the tooltip; a missing guide or empty quest index produces no warnings. Never invoke RestedXP's cleanup actions.
+
+Scan cooperatively outside combat while the log is visible, independently of RestedXP's cleanup job. Guide/step messages, level and quest changes invalidate the index. Post-hook `QuestLogQuests_Update` to refresh addon-owned marks on pooled `QuestScrollFrame.titleFramePool` buttons; append details on `QuestMapLogTitleButton.OnEnter`. Leave native title text, anchors, POIs and tracking buttons intact. Source: Forever [1.60.1.71037 QuestMapFrame.lua](https://github.com/Gethe/wow-ui-source/blob/734f065329cff4992835b01a84f210a297db91b6/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/QuestMapFrame.lua) and [quest row template](https://github.com/Gethe/wow-ui-source/blob/734f065329cff4992835b01a84f210a297db91b6/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/QuestMapFrame.xml#L181-L245).
+
 ## PallyPower auto-hide
 
 `Features/PallyPower.lua` registers `pallyPower` only on Forever; its default is disabled. Only a Paladin processes provider work. OptionalDeps orders PallyPower first; an enabled ADDON_LOADED listener also handles late providers. Capability checks require the installed port's root frame, assignments accessors, spell-name tables, and blessing-alternative helper.
@@ -303,7 +310,7 @@ Every page uses `Settings.RegisterVerticalLayoutCategory` / `Settings.RegisterVe
   - **Combat Tracker** — sections, merging, desaturation, racial and trinket filters, position recovery and Masque. [Edit Mode](EDIT_MODE_SETTINGS.md) owns layout, position, size and text.
     - **Consumables** — categories, rank filtering, food, water, macros, custom items and order.
   - **Buff Trackers** (Retail) / **External Tracker** (Forever) — spell status and alert settings, previews and recovery. Bloodlust is independent and Retail-only.
-  - **Integrations** — ElvUI and EllesmereUI share Vehicle Bar preferences. ElvUI owns buff colors; EllesmereUI owns Unlock Mode nudging. Cooldown Manager includes Masque and Retail Heroic Strike. PallyPower appears only on Forever.
+  - **Integrations** — ElvUI and EllesmereUI share Vehicle Bar preferences. ElvUI owns buff colors; EllesmereUI owns Unlock Mode nudging. Cooldown Manager includes Masque and Retail Heroic Strike. PallyPower and RestedXP appear only on Forever.
   - **Troubleshooting** — buff and vehicle diagnostics and taint capture guidance.
 
 ### Shared Native Controls

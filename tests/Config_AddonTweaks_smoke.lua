@@ -44,17 +44,36 @@ for _, interface in ipairs({16001, 120100}) do
     H.click("Open Cooldown Manager")
     assert(H.openedCategoryID == H.setting("cmcMasque_enabled").category:GetID(),
         "the Cooldown Manager shortcut must open the viewer settings")
-    local pally
+    local pally, rested
     for _, category in ipairs(H.categories) do
         if category.name == "PallyPower" then pally = category end
+        if category.name == "RestedXP" then rested = category end
     end
     if interface == 120100 then
+        assert(not rested and not H.settings.MathWroQOL_restedXP_enabled, "RestedXP is Forever-only")
         assert(not pally and not H.settings.MathWroQOL_pallyPower_enabled,
             "Retail must omit the entire PallyPower page and controls")
         for _, row in ipairs(H.rows) do
             assert(row.data.buttonText ~= "Open PallyPower", "Retail must omit PallyPower navigation")
+            assert(row.data.buttonText ~= "Open RestedXP", "Retail must omit RestedXP navigation")
         end
     else
+        H.click("Open RestedXP")
+        assert(rested.parent == page.category and H.openedCategoryID == rested:GetID())
+        H.open({ category = rested })
+        H.set("restedXP_enabled", true)
+        assert(not addon.db.restedXP.enabled, "require RestedXP before enabling highlights")
+        H.loaded.RXPGuides = true
+        H.fire("ADDON_LOADED", "RXPGuides")
+        H.set("restedXP_enabled", true)
+        assert(addon.db.restedXP.enabled and H.notified[#H.notified] == "restedXP")
+        H.inCombat = true; H.fire("PLAYER_REGEN_DISABLED")
+        H.setting("restedXP_enabled"):SetValueToDefault()
+        assert(addon.db.restedXP.enabled, "combat must reject RestedXP Defaults")
+        H.inCombat = false; H.fire("PLAYER_REGEN_ENABLED")
+        H.setting("restedXP_enabled"):SetValueToDefault(); H.flush()
+        assert(not addon.db.restedXP.enabled and H.notified[#H.notified] == "restedXP")
+
         assert(pally and pally.parent == page.category)
         H.open({ category = pally })
         H.set("pallyPower_enabled", true)
