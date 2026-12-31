@@ -236,13 +236,13 @@ function UI.BuildOtherAddonTweaks(parentCategory)
             return UI.IsAddonLoaded("RXPGuides") and outOfCombat()
         end
         UI.Header(rested, "Quest Log")
-        UI.Checkbox(rested, "restedXP_enabled", "Highlight quests with no upcoming turn-in", false,
+        UI.Checkbox(rested, "restedXP_enabled", "Show turn-in guidance in the quest log", false,
             function() return readDB("restedXP").enabled == true end,
             function(value)
                 editDB("restedXP").enabled = value == true
                 addon:NotifyFeature("restedXP")
             end, gate(restedAvailable))
-        UI.Text(rested, "Hover over any quest in the quest log to see its next RestedXP turn-in step. A gold ? below the quest icon means no turn-in was found. A red ! means you passed the turn-in step.")
+        UI.Text(rested, "The RXP line under each quest shows when the guide will turn it in or if you need to make your own trip. A gold ? means no automatic turn-in was found. A red ! marks a step you passed.")
         UI.Text(rested, "Only available chapters can be checked. Quests are never abandoned. Requires RestedXP Guides and can only be changed outside combat.")
         children[#children + 1] = rested
     end

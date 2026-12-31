@@ -31,7 +31,7 @@ Quality-of-life tweaks for WoW Retail and WoW Forever. Configure features with `
 - **Centered Cooldown Manager:** enable Masque skinning for Essential, Utility, and Buff icon viewers.
 - **Heroic Strike companion — Retail:** show an Arms proc icon beside native or EllesmereUI cooldown buff icons, with placement and glow options.
 - **PallyPower auto-hide — Forever:** hide the buff bar when your assigned blessings are confirmed, reveal it when rebuffing is needed, and preserve access in combat.
-- **RestedXP — Forever:** hover over a quest to see its next turn-in step. A **?** below the quest icon means no turn-in was found in the available chapters; a **!** means you already passed it.
+- **RestedXP — Forever:** see the next turn-in step, optional detour, or need for a separate trip directly under each quest in the log. A **?** marks a missing turn-in; a **!** marks one you passed.
 
 ## Folio Equipment Sets — Retail
 

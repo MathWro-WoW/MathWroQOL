@@ -47,7 +47,18 @@ function QuestScrollFrame.Contents:FindButtonByQuestID(id)
 end
 function QuestScrollFrame.Contents:Layout() self.nextRow = row.height - 3 end
 function row:CreateTexture() self.tint = region(); return self.tint end
-function row:CreateFontString() self.label = region(); return self.label end
+function row:CreateFontString(_, _, font)
+    if font == "GameFontNormal" then
+        self.label = region()
+        return self.label
+    end
+    local note = region()
+    function note:SetJustifyH() end
+    function note:SetWordWrap(wrap) self.wrap = wrap end
+    function note:GetStringHeight() return self.wrap and #self.text > 42 and 24 or 12 end
+    self.note = note
+    return note
+end
 GameTooltip = CreateFrame("Frame")
 function GameTooltip:IsForbidden() return false end
 function GameTooltip:IsOwned(button) return button == row end
@@ -64,13 +75,23 @@ local function inspect(id, expected)
             and row.label.x == 0 and row.label.y < 0, "center the warning under the current quest bubble")
         if row.nativeHeight < 38 then
             assert(QuestScrollFrame.Contents.nextRow >= 24 - row.label.y + 12, "leave space before the next bubble")
-        else
-            assert(row.height == row.nativeHeight, "do not expand rows with room for a marker")
         end
+    end
+    local inline = row.note:IsShown() and row.note.text or ""
+    if inline ~= "" then
+        assert(row.height >= row.nativeHeight + row.note:GetStringHeight(), "reserve space for guidance")
+        local height = row.height
+        QuestScrollFrame.scripts.OnShow()
+        assert(row.height == height, "reopening the log must not accumulate extra space")
+    else
+        assert(row.height == row.nativeHeight, "unmarked rows without guidance retain native height")
     end
     GameTooltip.text = ""
     EventRegistry:TriggerEvent("QuestMapLogTitleButton.OnEnter", row, id)
-    return GameTooltip.text
+    local hover = GameTooltip.text
+    GameTooltip:Hide()  -- The installed skin replaces Blizzard's tooltip with its quest card.
+    assert((row.note:IsShown() and row.note.text or "") == inline, "quest card must not remove inline guidance")
+    return inline, hover
 end
 
 local progress = 3
@@ -154,20 +175,24 @@ rxp.currentGuide = guide
 messages.RXP_GUIDE_LOADED()
 H.flush()
 local initial = scans
-local outside = inspect(99, "?")
-assert(outside:find("Elwynn") and outside:find("not in this route"))
+local outside, hover = inspect(99, "?")
+assert(outside:find("Off route") and outside:find("Turn in on your own"))
+assert(hover:find("Elwynn") and hover:find("Turn in on your own"))
 local gold = row.tint.green
 bubble = {}
 row.nativeHeight = 58
-assert(inspect(10, "!"):find("step 1") and row.tint.green ~= gold)
+local missed = inspect(10, "!")
+assert(missed:find("Passed step 1") and missed:find("Turn in on your own") and row.tint.green ~= gold)
 assert(inspect(9, "!"):find("Northshire"), "previous chapter turn-in")
-assert(inspect(14, "?"):find("mentioned"), "accept without a turn-in")
-assert(inspect(17, "?"):find("Optional turn%-in: Optional, step 1"))
+assert(inspect(14, "?"):find("No turn%-in listed"), "accept without a turn-in")
+assert(inspect(17, "?"):find("Optional detour: Optional, step 1"))
 assert(inspect(11):find("Turn in at step 4"), "later turn-in overrides the past one")
 assert(inspect(12):find("Turn in at step 2"), "active sticky turn-in")
 assert(inspect(13):find("Turn in at step 3"), "current step")
 assert(inspect(15):find("Turn in at step 4"), "multi-quest turn-in")
-assert(inspect(16):find("Turn in at Westfall, step 1"), "linked chapter without display indices")
+local later, laterHover = inspect(16)
+assert(later:find("Turn in at Westfall, step 1") and laterHover:find("Westfall, step 1"),
+    "linked chapter must be visible both inline and in the native tooltip")
 assert(inspect(secret) == "" and inspect(0) == "", "unavailable quest IDs have no tooltip")
 assert(scans == initial, "row refreshes must reuse the route")
 progress = 4
@@ -179,26 +204,30 @@ assert(inspect(10):find("Turn in at step 1"))
 assert(inspect(11):find("Turn in at step 1"), "first of two upcoming turn-ins wins")
 guide.next = "missing"
 H.fire("QUEST_ACCEPTED")
-assert(inspect(99, "?"):find("unavailable"), "incomplete routes must not claim certainty")
+local uncertain = inspect(99, "?")
+assert(uncertain:find("unavailable") and not uncertain:find("on your own"), "incomplete routes must not claim certainty")
+assert(row.height >= row.nativeHeight + 24, "wrapped notes must fit beneath the objectives")
 visible = false
 local before = scans
 rxp.currentGuide = chapters.b
 messages.RXP_GUIDE_LOADED()
 H.flush()
-assert(scans == before and not row.label:IsShown(), "hidden guide changes must only clear old results")
+assert(scans == before and not row.label:IsShown() and not row.note:IsShown(), "hidden guide changes must clear old results")
 visible, H.inCombat = true, true
 QuestScrollFrame.scripts.OnShow()
 H.flush()
 assert(scans == before, "no guide loading in combat")
 H.inCombat = false
 H.fire("PLAYER_REGEN_ENABLED")
-assert(inspect(10, "?"):find("Westfall"))
+local other, otherHover = inspect(10, "?")
+assert(other:find("Off route") and otherHover:find("Westfall"))
 assert(inspect(16):find("Turn in at step 1"))
 row.nativeHeight = 32
 inspect(99, "?")
 addon.db.restedXP.enabled = false
 feature:Apply()
-assert(row.height == 32 and QuestScrollFrame.Contents.nextRow == 29, "restore compact spacing on disable")
+assert(not row.note:IsShown() and row.height == 32 and QuestScrollFrame.Contents.nextRow == 29,
+    "remove guidance and restore compact spacing on disable")
 addon.db.restedXP.enabled = true
 feature:Apply()
 rxp.currentGuide = guide
@@ -207,11 +236,13 @@ addon.db.restedXP.enabled = false
 feature:Apply()
 H.flush()
 assert(not next(messages) and not row.label:IsShown(), "disable cancels queued work and removes marks")
-assert(inspect(99) == "", "disabled tooltip must be inert")
+local disabled, disabledHover = inspect(99)
+assert(disabled == "" and disabledHover == "", "disabled guidance must be inert")
 addon.db.restedXP.enabled = true
 feature:Apply()
 inspect(99, "?")
 rxp.currentGuide = nil
 messages.RXP_GUIDE_LOADED()
-assert(inspect(99) == "", "unloading guide must clear the tooltip")
-print("RestedXP quest log smoke PASS: turn-in steps, linked chapters, marker placement, row reuse and cleanup")
+local empty, emptyHover = inspect(99)
+assert(empty == "" and emptyHover == "", "unloading guide must clear all guidance")
+print("RestedXP quest log smoke PASS: inline guidance, replaced tooltip, turn-in steps, detours, row reuse and cleanup")

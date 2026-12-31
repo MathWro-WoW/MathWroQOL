@@ -59,33 +59,26 @@ end
 
 local function status(id)
     if not route or not route.quests or issecretvalue(id) or not id or id <= 0 then return end
-    if route.upcoming[id] then return nil, route.upcoming[id] end
-    local turnIn = route.quests[id]
-    return turnIn and "!" or "?", turnIn
+    local upcoming = route.upcoming[id]
+    if upcoming then return nil, "Turn in at " .. upcoming .. "." end
+
+    local past, optional = route.quests[id], route.optional[id]
+    local symbol = past and "!" or "?"
+    local reason = past and ("Passed " .. past .. ". ") or ""
+    if optional then return symbol, reason .. "Optional detour: " .. optional .. "." end
+    if not route.complete then
+        return symbol, (past and reason or "No turn-in found. ") .. "Some chapters are unavailable."
+    end
+    if not past then reason = past == false and "No turn-in listed. " or "Off route. " end
+    return symbol, reason .. "Turn in on your own."
 end
 
 local function tooltip(_, button, id)
     if not enabled() or GameTooltip:IsForbidden() or not GameTooltip:IsOwned(button) then return end
-    local symbol, turnIn = status(id)
-    if not symbol and not turnIn then return end
+    local _, guidance = status(id)
+    if not guidance then return end
     GameTooltip:AddLine("RestedXP: " .. route.guide.name, 1, 0.82, 0, true)
-    if not symbol then
-        GameTooltip:AddLine("Turn in at " .. turnIn .. ".", 0.4, 1, 0.4, true)
-        GameTooltip:Show()
-        return
-    elseif turnIn then
-        GameTooltip:AddLine("Turn-in was at " .. turnIn .. ".", 1, 1, 1, true)
-    elseif turnIn == false then
-        GameTooltip:AddLine("Quest mentioned, but no turn-in on this route.", 1, 1, 1, true)
-    else
-        GameTooltip:AddLine(route.complete and "Quest not in this route." or "Quest not found in the available chapters.", 1, 1, 1, true)
-    end
-    if route.optional[id] then
-        GameTooltip:AddLine("Optional turn-in: " .. route.optional[id] .. ".", 1, 0.82, 0, true)
-    end
-    if not route.complete then
-        GameTooltip:AddLine("Some linked chapters are unavailable. A later turn-in is possible.", 1, 0.82, 0, true)
-    end
+    GameTooltip:AddLine(guidance, 1, 1, 1, true)
     GameTooltip:Show()
 end
 
@@ -94,8 +87,11 @@ end
 local MIN_MARKED_HEIGHT = 42
 
 local function hideMark(button, mark)
-    mark.tint:Hide()
-    mark.label:Hide()
+    mark.note:Hide()
+    if mark.tint then
+        mark.tint:Hide()
+        mark.label:Hide()
+    end
     if mark.originalHeight then
         button:SetHeight(mark.originalHeight)
         mark.originalHeight = nil
@@ -103,40 +99,62 @@ local function hideMark(button, mark)
     end
 end
 
+local function showWarning(button, mark, symbol)
+    if not mark.tint then
+        mark.tint = button:CreateTexture(nil, "BACKGROUND")
+        mark.tint:SetPoint("TOPLEFT", button.Text, -2, 2)
+        mark.tint:SetPoint("BOTTOMRIGHT", button.Text, 2, -2)
+        mark.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    end
+    local poi = QuestScrollFrame.Contents:FindButtonByQuestID(button.questID)
+    mark.label:ClearAllPoints()
+    if poi then
+        mark.label:SetPoint("TOP", poi, "BOTTOM", 0, -2)
+    else
+        mark.label:SetPoint("TOP", button, "TOPLEFT", 16, -26)
+    end
+    local green = symbol == "!" and 0.22 or 0.78
+    mark.tint:SetColorTexture(1, green, 0.1, 0.19)
+    mark.label:SetTextColor(1, green, 0.1)
+    mark.label:SetText(symbol)
+    mark.tint:Show()
+    mark.label:Show()
+end
+
 local function paint()
     local contents = QuestScrollFrame.Contents
     local resized = false
     for button in QuestScrollFrame.titleFramePool:EnumerateActive() do
         local mark = marks[button]
-        local symbol = status(button.questID)
-        if symbol then
+        local symbol, guidance = status(button.questID)
+        if guidance then
+            -- Quest log skins can replace GameTooltip with their own card.
+            -- Keep the decision visible in the row, below Blizzard's objectives.
             if not mark then
-                local tint = button:CreateTexture(nil, "BACKGROUND")
-                tint:SetPoint("TOPLEFT", button.Text, -2, 2)
-                tint:SetPoint("BOTTOMRIGHT", button.Text, 2, -2)
-                local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                mark = { tint = tint, label = label }
+                local note = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                note:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 31, 6)
+                note:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -4, 6)
+                note:SetJustifyH("LEFT")
+                note:SetWordWrap(true)
+                mark = { note = note }
                 marks[button] = mark
             end
-            local poi = contents:FindButtonByQuestID(button.questID)
-            mark.label:ClearAllPoints()
-            if poi then
-                mark.label:SetPoint("TOP", poi, "BOTTOM", 0, -2)
-            else
-                mark.label:SetPoint("TOP", button, "TOPLEFT", 16, -26)
+            mark.note:SetText("RXP: " .. guidance)
+            mark.note:Show()
+            if symbol then
+                showWarning(button, mark, symbol)
+            elseif mark.tint then
+                mark.tint:Hide()
+                mark.label:Hide()
             end
             local height = button:GetHeight()
-            if height < MIN_MARKED_HEIGHT then
-                mark.originalHeight = height
-                button:SetHeight(MIN_MARKED_HEIGHT)
+            mark.originalHeight = mark.originalHeight or height
+            local needed = mark.originalHeight + math.ceil(mark.note:GetStringHeight()) + 3
+            if symbol then needed = math.max(needed, MIN_MARKED_HEIGHT) end
+            if height ~= needed then
+                button:SetHeight(needed)
                 resized = true
             end
-            local green = symbol == "!" and 0.22 or 0.78
-            mark.tint:SetColorTexture(1, green, 0.1, 0.19)
-            mark.label:SetTextColor(1, green, 0.1)
-            mark.label:SetText(symbol)
-            mark.tint:Show()
-            mark.label:Show()
         elseif mark then
             resized = hideMark(button, mark) or resized
         end

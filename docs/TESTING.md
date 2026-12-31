@@ -71,7 +71,7 @@ On Retail Arms, check repeated procs in combat, an Ellesmere Buffs row with no o
 
 On Forever, enable `/mqol` → Integrations → RestedXP. With no guide selected, expect no marks. Load a leveling guide and check a side quest (gold ?), an earlier turn-in (red !), and current and later chapter turn-ins (unmarked). Hover for the guide name, reason and any missing-chapter warning. Advance, rewind, switch guides, collapse headers, search and reopen the log. Check completed quests, long titles, POI and checkbox clearance, tracking clicks, combat exit, `/reload` and disabling. No quest should be abandoned. Automated coverage: `tests/RestedXP_smoke.lua` and `tests/Config_AddonTweaks_smoke.lua`.
 
-Hover over an unmarked quest with multiple turn-ins and confirm the first upcoming step is shown. Check a later chapter's name and step. Verify **?** and **!** sit under the quest bubbles with objectives both shown and hidden. Disable the integration and confirm compact row spacing returns.
+With Blizzard tooltips and with EllesmereUI quest cards, read the RXP line below the objectives without hovering. Check the first upcoming step, a later chapter's name and step, optional detours, passed steps, and quests that need a separate trip. Missing chapters must not imply a definite detour. Verify **?** and **!** sit under the quest bubbles with objectives both shown and hidden. Check long wrapped lines, no row growth on reopen and native spacing on disable.
 
 ### PallyPower auto-hide
 
