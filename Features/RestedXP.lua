@@ -59,27 +59,113 @@ end
 
 local function status(id)
     if not route or not route.quests or issecretvalue(id) or not id or id <= 0 then return end
-    local upcoming = route.upcoming[id]
-    if upcoming then return nil, "Turn in at " .. upcoming .. "." end
+    if route.upcoming[id] then return nil, route.upcoming[id] end
+    local past = route.quests[id]
+    return past and "!" or "?", past
+end
 
-    local past, optional = route.quests[id], route.optional[id]
-    local symbol = past and "!" or "?"
-    local reason = past and ("Passed " .. past .. ". ") or ""
-    if optional then return symbol, reason .. "Optional detour: " .. optional .. "." end
+local function guidance(id)
+    local symbol, step = status(id)
+    if not symbol then return step and ("Turn in at " .. step .. ".") end
+    local reason = step and ("Passed " .. step .. ". ") or ""
+    if route.optional[id] then return reason .. "Optional detour: " .. route.optional[id] .. "." end
     if not route.complete then
-        return symbol, (past and reason or "No turn-in found. ") .. "Some chapters are unavailable."
+        return (step and reason or "No turn-in found. ") .. "Some chapters are unavailable."
     end
-    if not past then reason = past == false and "No turn-in listed. " or "Off route. " end
-    return symbol, reason .. "Turn in on your own."
+    if not step then reason = step == false and "No turn-in listed. " or "Off route. " end
+    return reason .. "Turn in on your own."
+end
+
+local tracker, card, footer, baseHeight
+local pendingButton
+
+local function clearCard()
+    if not baseHeight then return end
+    footer:Hide()
+    card:SetHeight(baseHeight)
+    baseHeight = nil
+    if card:IsShown() then EllesmereUI.PaintTooltipLook(card) end
+end
+
+local function fillCard()
+    if not card or not route or baseHeight then return end
+    local owner, id, beside = tracker.QuestCardOwner()
+    if not owner or not beside or beside ~= QuestMapFrame then return end
+    local text = guidance(id)
+    if not text then return end
+
+    if tracker.GetFont and EllesmereUI.GetFontOutlineFlag then
+        footer:SetFont(tracker.GetFont(), 12, EllesmereUI.GetFontOutlineFlag("questTracker"))
+    end
+    footer:SetWidth(card:GetWidth() - 20)
+    footer:SetText("|cffffd100RestedXP: " .. route.guide.name .. "|r\n" .. text)
+    footer:Show()
+    baseHeight = card:GetHeight()
+    card:SetHeight(baseHeight + math.ceil(footer:GetStringHeight()) + 10)
+    EllesmereUI.PaintTooltipLook(card)
+end
+
+local function hookQuestCard()
+    if tracker or not EllesmereUI then return end
+    local modules = EllesmereUI._ModuleNS
+    local module = modules and modules.EllesmereUIQuestTracker
+    local eqt = module and module.EQT
+    if not eqt or not eqt.ShowQuestCard or not eqt.QuestCardOwner
+        or not EllesmereUI.ShowTooltipFrame or not EllesmereUI.PaintTooltipLook then return end
+    tracker = eqt
+
+    -- EUI 10.2.8 keeps the card private. ShowQuestCard ends by showing it
+    -- through the shared presenter. Confirm the quest-log owner before binding.
+    local presented
+    hooksecurefunc(EllesmereUI, "ShowTooltipFrame", function(frame)
+        if not enabled() or card then return end
+        local _, _, beside = tracker.QuestCardOwner()
+        if beside and beside == QuestMapFrame then presented = frame end
+    end)
+    hooksecurefunc(tracker, "ShowQuestCard", function(row, _, beside)
+        if not enabled() then return end
+        local frame = presented
+        presented = nil
+        if not beside or beside ~= QuestMapFrame or tracker.QuestCardOwner() ~= row then return end
+        if not card then
+            if not frame then return end
+            card = frame
+            footer = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            footer:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 10, 10)
+            footer:SetJustifyH("LEFT")
+            footer:SetWordWrap(true)
+            footer:SetSpacing(2)
+            footer:Hide()
+            -- FillCard sets the unextended size on reuse and on late rewards.
+            hooksecurefunc(card, "SetSize", function()
+                if not enabled() then return end
+                baseHeight = nil
+                footer:Hide()
+                fillCard()
+            end)
+            card:HookScript("OnHide", clearCard)
+        end
+        fillCard()
+    end)
+end
+
+local function nativeTooltip(button, id)
+    if GameTooltip:IsForbidden() or not GameTooltip:IsOwned(button) then return end
+    local text = guidance(id)
+    if not text then return end
+    GameTooltip:AddLine("RestedXP: " .. route.guide.name, 1, 0.82, 0, true)
+    GameTooltip:AddLine(text, 1, 1, 1, true)
+    GameTooltip:Show()
 end
 
 local function tooltip(_, button, id)
-    if not enabled() or GameTooltip:IsForbidden() or not GameTooltip:IsOwned(button) then return end
-    local _, guidance = status(id)
-    if not guidance then return end
-    GameTooltip:AddLine("RestedXP: " .. route.guide.name, 1, 0.82, 0, true)
-    GameTooltip:AddLine(guidance, 1, 1, 1, true)
-    GameTooltip:Show()
+    if not enabled() then return end
+    hookQuestCard()
+    if scan then
+        pendingButton = button
+    else
+        nativeTooltip(button, id)
+    end
 end
 
 -- The native 20px POI sits 4px below the row top. Compact rows without
@@ -87,8 +173,8 @@ end
 local MIN_MARKED_HEIGHT = 42
 
 local function hideMark(button, mark)
-    mark.note:Hide()
-    if mark.tint then
+    if mark.icon then mark.icon:Hide() end
+    if mark.label then
         mark.tint:Hide()
         mark.label:Hide()
     end
@@ -99,26 +185,52 @@ local function hideMark(button, mark)
     end
 end
 
-local function showWarning(button, mark, symbol)
-    if not mark.tint then
-        mark.tint = button:CreateTexture(nil, "BACKGROUND")
-        mark.tint:SetPoint("TOPLEFT", button.Text, -2, 2)
-        mark.tint:SetPoint("BOTTOMRIGHT", button.Text, 2, -2)
-        mark.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+local function showMark(button, mark, symbol, logo)
+    if not mark then
+        mark = {}
+        marks[button] = mark
+    end
+    local marker
+    if symbol then
+        if mark.icon then mark.icon:Hide() end
+        if not mark.label then
+            mark.tint = button:CreateTexture(nil, "BACKGROUND")
+            mark.tint:SetPoint("TOPLEFT", button.Text, -2, 2)
+            mark.tint:SetPoint("BOTTOMRIGHT", button.Text, 2, -2)
+            mark.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        end
+        local green = symbol == "!" and 0.22 or 0.78
+        mark.tint:SetColorTexture(1, green, 0.1, 0.19)
+        mark.tint:Show()
+        marker = mark.label
+        marker:SetTextColor(1, green, 0.1)
+        marker:SetText(symbol)
+    else
+        if mark.label then
+            mark.tint:Hide()
+            mark.label:Hide()
+        end
+        if not mark.icon then
+            mark.icon = button:CreateTexture(nil, "OVERLAY")
+            mark.icon:SetSize(14, 14)
+        end
+        marker = mark.icon
+        marker:SetTexture(logo)
     end
     local poi = QuestScrollFrame.Contents:FindButtonByQuestID(button.questID)
-    mark.label:ClearAllPoints()
+    marker:ClearAllPoints()
     if poi then
-        mark.label:SetPoint("TOP", poi, "BOTTOM", 0, -2)
+        marker:SetPoint("TOP", poi, "BOTTOM", 0, -2)
     else
-        mark.label:SetPoint("TOP", button, "TOPLEFT", 16, -26)
+        marker:SetPoint("TOP", button, "TOPLEFT", 16, -26)
     end
-    local green = symbol == "!" and 0.22 or 0.78
-    mark.tint:SetColorTexture(1, green, 0.1, 0.19)
-    mark.label:SetTextColor(1, green, 0.1)
-    mark.label:SetText(symbol)
-    mark.tint:Show()
-    mark.label:Show()
+    marker:Show()
+    local height = button:GetHeight()
+    if height < MIN_MARKED_HEIGHT then
+        mark.originalHeight = height
+        button:SetHeight(MIN_MARKED_HEIGHT)
+        return true
+    end
 end
 
 local function paint()
@@ -126,35 +238,9 @@ local function paint()
     local resized = false
     for button in QuestScrollFrame.titleFramePool:EnumerateActive() do
         local mark = marks[button]
-        local symbol, guidance = status(button.questID)
-        if guidance then
-            -- Quest log skins can replace GameTooltip with their own card.
-            -- Keep the decision visible in the row, below Blizzard's objectives.
-            if not mark then
-                local note = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                note:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 31, 6)
-                note:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -4, 6)
-                note:SetJustifyH("LEFT")
-                note:SetWordWrap(true)
-                mark = { note = note }
-                marks[button] = mark
-            end
-            mark.note:SetText("RXP: " .. guidance)
-            mark.note:Show()
-            if symbol then
-                showWarning(button, mark, symbol)
-            elseif mark.tint then
-                mark.tint:Hide()
-                mark.label:Hide()
-            end
-            local height = button:GetHeight()
-            mark.originalHeight = mark.originalHeight or height
-            local needed = mark.originalHeight + math.ceil(mark.note:GetStringHeight()) + 3
-            if symbol then needed = math.max(needed, MIN_MARKED_HEIGHT) end
-            if height ~= needed then
-                button:SetHeight(needed)
-                resized = true
-            end
+        local symbol, step = status(button.questID)
+        if symbol or step then
+            resized = showMark(button, mark, symbol, route.logo) or resized
         elseif mark then
             resized = hideMark(button, mark) or resized
         end
@@ -163,7 +249,8 @@ local function paint()
 end
 
 local function clear()
-    scan, route = nil, nil
+    scan, route, pendingButton = nil, nil, nil
+    clearCard()
     local resized = false
     for button, mark in pairs(marks) do
         resized = hideMark(button, mark) or resized
@@ -210,7 +297,14 @@ local function refresh()
             error(result)
         elseif coroutine.status(job) == "dead" then
             scan, route = nil, result
+            route.logo = rxp.GetV1Texture and rxp.GetV1Texture("rxp_logo-64")
+                or "Interface/AddOns/RXPGuides/Textures/rxp_logo-64"
             paint()
+            fillCard()
+            if pendingButton and GameTooltip:IsShown() then
+                nativeTooltip(pendingButton, pendingButton.questID)
+            end
+            pendingButton = nil
         else
             C_Timer.After(0, resume)
         end

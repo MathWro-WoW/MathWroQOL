@@ -13,9 +13,17 @@ function QuestLogQuests_Update()
     for button in pairs(rows) do button.height = button.nativeHeight end
     update()
 end
-function hooksecurefunc(name, callback)
-    assert(name == "QuestLogQuests_Update" and not update)
-    update = callback
+function hooksecurefunc(target, key, callback)
+    if type(target) == "string" then
+        assert(target == "QuestLogQuests_Update" and not update)
+        update = key
+    else
+        local original = assert(target[key])
+        target[key] = function(...)
+            original(...)
+            callback(...)
+        end
+    end
 end
 local create = CreateFrame
 function CreateFrame(...)
@@ -34,6 +42,8 @@ local function region()
     function r:ClearAllPoints() self.anchor = nil end
     function r:SetColorTexture(_, green) self.green = green end
     function r:SetTextColor() end
+    function r:SetSize(w, h) self.width, self.height = w, h end
+    function r:SetTexture(texture) self.texture = texture end
     return r
 end
 local row = { Text = {}, questID = 99, nativeHeight = 32, height = 32 }
@@ -46,18 +56,15 @@ function QuestScrollFrame.Contents:FindButtonByQuestID(id)
     if id == row.questID then return bubble end
 end
 function QuestScrollFrame.Contents:Layout() self.nextRow = row.height - 3 end
-function row:CreateTexture() self.tint = region(); return self.tint end
-function row:CreateFontString(_, _, font)
-    if font == "GameFontNormal" then
-        self.label = region()
-        return self.label
-    end
-    local note = region()
-    function note:SetJustifyH() end
-    function note:SetWordWrap(wrap) self.wrap = wrap end
-    function note:GetStringHeight() return self.wrap and #self.text > 42 and 24 or 12 end
-    self.note = note
-    return note
+function row:CreateTexture(_, layer)
+    local key = layer == "OVERLAY" and "icon" or "tint"
+    self[key] = region()
+    return self[key]
+end
+function row:CreateFontString()
+    assert(not self.label, "the only row text should be the reusable warning marker")
+    self.label = region()
+    return self.label
 end
 GameTooltip = CreateFrame("Frame")
 function GameTooltip:IsForbidden() return false end
@@ -67,31 +74,29 @@ local function inspect(id, expected)
     row.questID = id
     QuestLogQuests_Update()
     H.flush()
-    assert(row.tint:IsShown() == (expected ~= nil) and row.label:IsShown() == (expected ~= nil),
-        "wrong highlight after recycling row for " .. tostring(id))
+    local warning = expected == "?" or expected == "!"
+    assert(row.tint:IsShown() == warning and row.label:IsShown() == warning, "stale warning for " .. tostring(id))
+    assert((row.icon and row.icon:IsShown() or false) == (expected == "logo"), "wrong logo for " .. tostring(id))
     if expected then
-        assert(row.label.text == expected, "wrong status for " .. id)
-        assert(row.label.anchor == bubble and row.label.point == "TOP" and row.label.relative == "BOTTOM"
-            and row.label.x == 0 and row.label.y < 0, "center the warning under the current quest bubble")
+        local marker = warning and row.label or row.icon
+        if warning then
+            assert(marker.text == expected, "wrong status for " .. id)
+        else
+            assert(marker.texture == "theme/rxp_logo-64" and marker.width <= 16 and marker.height <= 16)
+        end
+        assert(marker.anchor == bubble and marker.point == "TOP" and marker.relative == "BOTTOM"
+            and marker.x == 0 and marker.y < 0, "center the marker under the current quest bubble")
         if row.nativeHeight < 38 then
-            assert(QuestScrollFrame.Contents.nextRow >= 24 - row.label.y + 12, "leave space before the next bubble")
+            assert(QuestScrollFrame.Contents.nextRow >= 24 - marker.y + 12, "leave space before the next bubble")
         end
     end
-    local inline = row.note:IsShown() and row.note.text or ""
-    if inline ~= "" then
-        assert(row.height >= row.nativeHeight + row.note:GetStringHeight(), "reserve space for guidance")
-        local height = row.height
-        QuestScrollFrame.scripts.OnShow()
-        assert(row.height == height, "reopening the log must not accumulate extra space")
-    else
-        assert(row.height == row.nativeHeight, "unmarked rows without guidance retain native height")
+    if row.nativeHeight >= 42 or not expected then
+        assert(row.height == row.nativeHeight, "guidance must not expand the list")
     end
     GameTooltip.text = ""
+    GameTooltip:Show()
     EventRegistry:TriggerEvent("QuestMapLogTitleButton.OnEnter", row, id)
-    local hover = GameTooltip.text
-    GameTooltip:Hide()  -- The installed skin replaces Blizzard's tooltip with its quest card.
-    assert((row.note:IsShown() and row.note.text or "") == inline, "quest card must not remove inline guidance")
-    return inline, hover
+    return GameTooltip.text
 end
 
 local progress = 3
@@ -110,6 +115,7 @@ local chapters = {
 local rxp = {
     guideList = { Leveling = { defaultGroup_ = "Leveling", defaultGuide_ = "start" } },
     GetGuideProgress = function() return progress end,
+    GetV1Texture = function(name) return "theme/" .. name end,
     ProcessGuideTable = function(g) return g end,
     GetQuestId = function(id) return id end,
     ResolveNextGuide = function(_, key) return chapters[key] end,
@@ -173,11 +179,14 @@ H.flush()
 assert(not row.label, "no active guide must leave quests alone")
 rxp.currentGuide = guide
 messages.RXP_GUIDE_LOADED()
+GameTooltip.text = ""
+GameTooltip:Show()
+EventRegistry:TriggerEvent("QuestMapLogTitleButton.OnEnter", row, row.questID)
 H.flush()
+assert(GameTooltip.text:find("Off route"), "hovering while the route loads must not require a second hover")
 local initial = scans
-local outside, hover = inspect(99, "?")
-assert(outside:find("Off route") and outside:find("Turn in on your own"))
-assert(hover:find("Elwynn") and hover:find("Turn in on your own"))
+local outside = inspect(99, "?")
+assert(outside:find("Elwynn") and outside:find("Off route") and outside:find("Turn in on your own"))
 local gold = row.tint.green
 bubble = {}
 row.nativeHeight = 58
@@ -186,48 +195,109 @@ assert(missed:find("Passed step 1") and missed:find("Turn in on your own") and r
 assert(inspect(9, "!"):find("Northshire"), "previous chapter turn-in")
 assert(inspect(14, "?"):find("No turn%-in listed"), "accept without a turn-in")
 assert(inspect(17, "?"):find("Optional detour: Optional, step 1"))
-assert(inspect(11):find("Turn in at step 4"), "later turn-in overrides the past one")
-assert(inspect(12):find("Turn in at step 2"), "active sticky turn-in")
-assert(inspect(13):find("Turn in at step 3"), "current step")
-assert(inspect(15):find("Turn in at step 4"), "multi-quest turn-in")
-local later, laterHover = inspect(16)
-assert(later:find("Turn in at Westfall, step 1") and laterHover:find("Westfall, step 1"),
-    "linked chapter must be visible both inline and in the native tooltip")
+assert(inspect(11, "logo"):find("Turn in at step 4"), "later turn-in overrides the past one")
+assert(inspect(12, "logo"):find("Turn in at step 2"), "active sticky turn-in")
+assert(inspect(13, "logo"):find("Turn in at step 3"), "current step")
+assert(inspect(15, "logo"):find("Turn in at step 4"), "multi-quest turn-in")
+assert(inspect(16, "logo"):find("Turn in at Westfall, step 1"), "linked chapter without display indices")
 assert(inspect(secret) == "" and inspect(0) == "", "unavailable quest IDs have no tooltip")
 assert(scans == initial, "row refreshes must reuse the route")
+
+-- EUI replaces the native tooltip after the Blizzard hover event. Its card
+-- is shared between the quest log and the tracker and can refill while open.
+QuestMapFrame = {}
+local card = CreateFrame("Frame")
+card:Hide()
+function card:GetWidth() return self.width end
+function card:GetHeight() return self.height end
+function card:SetHeight(h) self.height = h end
+function card:SetSize(w, h) self.width, self.height = w, h end
+function card:CreateFontString()
+    assert(not self.footer, "reuse the tooltip footer")
+    local fs = region()
+    function fs:SetWidth(width) self.width = width end
+    function fs:SetJustifyH() end
+    function fs:SetSpacing() end
+    function fs:SetWordWrap(wrap) self.wrap = wrap end
+    function fs:GetStringHeight() return self.wrap and #self.text > 70 and 36 or 24 end
+    self.footer = fs
+    return fs
+end
+local eqt = {}
+EllesmereUI = {
+    _ModuleNS = { EllesmereUIQuestTracker = { EQT = eqt } },
+    ShowTooltipFrame = function(frame) frame:Show() end,
+    PaintTooltipLook = function(frame) frame.paintedHeight = frame.height end,
+}
+function eqt.QuestCardOwner()
+    if card:IsShown() then return card.owner, card.id, card.beside end
+end
+function eqt.ShowQuestCard(owner, id, beside)
+    card.owner, card.id, card.beside = owner, id, beside
+    card:SetSize(280, 100)
+    EllesmereUI.ShowTooltipFrame(card)
+end
+assert(inspect(13, "logo"):find("step 3"), "EUI without the quest skin must keep native guidance")
+local unrelated = CreateFrame("Frame")
+EllesmereUI.ShowTooltipFrame(unrelated)
+local function hoverCard(id, marker)
+    inspect(id, marker)
+    GameTooltip:Hide()
+    eqt.ShowQuestCard(row, id, QuestMapFrame)
+    assert(card.footer:IsShown() and card.footer.anchor == card and not GameTooltip:IsShown())
+    assert(card.footer.text:find(string.char(10)), "separate the guide heading from the turn-in advice")
+    assert(card.height >= 100 + card.footer:GetStringHeight() and card.paintedHeight == card.height)
+    return card.footer.text
+end
+assert(hoverCard(99, "?"):find("Turn in on your own"))
+assert(hoverCard(16, "logo"):find("Westfall, step 1"))
+local extra = card.height - 100
+card:SetSize(280, 147)
+assert(card.height == 147 + extra and card.footer.text:find("Westfall"), "late reward data must reflow once")
+eqt.ShowQuestCard({}, 16)
+assert(not card.footer:IsShown() and card.height == 100, "standalone tracker must not inherit log guidance")
+assert(hoverCard(10, "!"):find("Passed step 1"))
+card:Hide()
+card.scripts.OnHide()
+assert(not card.footer:IsShown() and card.height == 100, "hiding the card releases its extra height")
 progress = 4
 messages.RXP_STEP_ACTIVATED()
 inspect(13, "!")
 progress = 1
 messages.RXP_STEP_ACTIVATED()
-assert(inspect(10):find("Turn in at step 1"))
-assert(inspect(11):find("Turn in at step 1"), "first of two upcoming turn-ins wins")
+assert(inspect(10, "logo"):find("Turn in at step 1"))
+assert(inspect(11, "logo"):find("Turn in at step 1"), "first of two upcoming turn-ins wins")
 guide.next = "missing"
 H.fire("QUEST_ACCEPTED")
-local uncertain = inspect(99, "?")
+row.questID = 99
+GameTooltip:Hide()
+eqt.ShowQuestCard(row, 99, QuestMapFrame)
+H.flush()
+assert(card.footer:IsShown() and card.footer.text:find("unavailable"), "finish a scan under an open card")
+local uncertain = hoverCard(99, "?")
 assert(uncertain:find("unavailable") and not uncertain:find("on your own"), "incomplete routes must not claim certainty")
-assert(row.height >= row.nativeHeight + 24, "wrapped notes must fit beneath the objectives")
+assert(card.height >= 136, "wrapped guidance must fit inside the quest card")
 visible = false
 local before = scans
 rxp.currentGuide = chapters.b
 messages.RXP_GUIDE_LOADED()
 H.flush()
-assert(scans == before and not row.label:IsShown() and not row.note:IsShown(), "hidden guide changes must clear old results")
+assert(scans == before and not row.label:IsShown() and not card.footer:IsShown(), "hidden guide changes must clear old results")
 visible, H.inCombat = true, true
 QuestScrollFrame.scripts.OnShow()
 H.flush()
 assert(scans == before, "no guide loading in combat")
 H.inCombat = false
 H.fire("PLAYER_REGEN_ENABLED")
-local other, otherHover = inspect(10, "?")
-assert(other:find("Off route") and otherHover:find("Westfall"))
-assert(inspect(16):find("Turn in at step 1"))
+local other = hoverCard(10, "?")
+assert(other:find("Off route") and other:find("Westfall"))
 row.nativeHeight = 32
-inspect(99, "?")
+assert(hoverCard(16, "logo"):find("Turn in at step 1"))
 addon.db.restedXP.enabled = false
 feature:Apply()
-assert(not row.note:IsShown() and row.height == 32 and QuestScrollFrame.Contents.nextRow == 29,
-    "remove guidance and restore compact spacing on disable")
+assert(not row.icon:IsShown() and row.height == 32 and QuestScrollFrame.Contents.nextRow == 29,
+    "remove logo and restore compact spacing on disable")
+assert(not card.footer:IsShown() and card.height == 100, "restore a visible card on disable")
 addon.db.restedXP.enabled = true
 feature:Apply()
 rxp.currentGuide = guide
@@ -236,13 +306,11 @@ addon.db.restedXP.enabled = false
 feature:Apply()
 H.flush()
 assert(not next(messages) and not row.label:IsShown(), "disable cancels queued work and removes marks")
-local disabled, disabledHover = inspect(99)
-assert(disabled == "" and disabledHover == "", "disabled guidance must be inert")
+assert(inspect(99) == "", "disabled guidance must be inert")
 addon.db.restedXP.enabled = true
 feature:Apply()
 inspect(99, "?")
 rxp.currentGuide = nil
 messages.RXP_GUIDE_LOADED()
-local empty, emptyHover = inspect(99)
-assert(empty == "" and emptyHover == "", "unloading guide must clear all guidance")
-print("RestedXP quest log smoke PASS: inline guidance, replaced tooltip, turn-in steps, detours, row reuse and cleanup")
+assert(inspect(99) == "" and not card.footer:IsShown(), "unloading guide must clear all guidance")
+print("RestedXP quest log smoke PASS: native tooltip, EUI card, turn-in steps, detours, icon reuse and cleanup")
