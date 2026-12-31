@@ -44,6 +44,7 @@ local function region()
     function r:SetTextColor() end
     function r:SetSize(w, h) self.width, self.height = w, h end
     function r:SetTexture(texture) self.texture = texture end
+    function r:SetVertexColor(red, green, blue) self.red, self.green, self.blue = red, green, blue end
     return r
 end
 local row = { Text = {}, questID = 99, nativeHeight = 32, height = 32 }
@@ -76,13 +77,14 @@ local function inspect(id, expected)
     H.flush()
     local warning = expected == "?" or expected == "!"
     assert(row.tint:IsShown() == warning and row.label:IsShown() == warning, "stale warning for " .. tostring(id))
-    assert((row.icon and row.icon:IsShown() or false) == (expected == "logo"), "wrong logo for " .. tostring(id))
+    assert((row.icon and row.icon:IsShown() or false) == (expected == "dot"), "wrong dot for " .. tostring(id))
     if expected then
         local marker = warning and row.label or row.icon
         if warning then
             assert(marker.text == expected, "wrong status for " .. id)
         else
-            assert(marker.texture == "theme/rxp_logo-64" and marker.width <= 16 and marker.height <= 16)
+            assert(marker.width == marker.height and marker.width <= 14 and marker.texture:find("TempPortraitAlphaMask"))
+            assert(marker.blue > marker.green and marker.green > marker.red, "upcoming turn-ins use RestedXP cyan")
         end
         assert(marker.anchor == bubble and marker.point == "TOP" and marker.relative == "BOTTOM"
             and marker.x == 0 and marker.y < 0, "center the marker under the current quest bubble")
@@ -115,7 +117,6 @@ local chapters = {
 local rxp = {
     guideList = { Leveling = { defaultGroup_ = "Leveling", defaultGuide_ = "start" } },
     GetGuideProgress = function() return progress end,
-    GetV1Texture = function(name) return "theme/" .. name end,
     ProcessGuideTable = function(g) return g end,
     GetQuestId = function(id) return id end,
     ResolveNextGuide = function(_, key) return chapters[key] end,
@@ -195,11 +196,11 @@ assert(missed:find("Passed step 1") and missed:find("Turn in on your own") and r
 assert(inspect(9, "!"):find("Northshire"), "previous chapter turn-in")
 assert(inspect(14, "?"):find("No turn%-in listed"), "accept without a turn-in")
 assert(inspect(17, "?"):find("Optional detour: Optional, step 1"))
-assert(inspect(11, "logo"):find("Turn in at step 4"), "later turn-in overrides the past one")
-assert(inspect(12, "logo"):find("Turn in at step 2"), "active sticky turn-in")
-assert(inspect(13, "logo"):find("Turn in at step 3"), "current step")
-assert(inspect(15, "logo"):find("Turn in at step 4"), "multi-quest turn-in")
-assert(inspect(16, "logo"):find("Turn in at Westfall, step 1"), "linked chapter without display indices")
+assert(inspect(11, "dot"):find("Turn in at step 4"), "later turn-in overrides the past one")
+assert(inspect(12, "dot"):find("Turn in at step 2"), "active sticky turn-in")
+assert(inspect(13, "dot"):find("Turn in at step 3"), "current step")
+assert(inspect(15, "dot"):find("Turn in at step 4"), "multi-quest turn-in")
+assert(inspect(16, "dot"):find("Turn in at Westfall, step 1"), "linked chapter without display indices")
 assert(inspect(secret) == "" and inspect(0) == "", "unavailable quest IDs have no tooltip")
 assert(scans == initial, "row refreshes must reuse the route")
 
@@ -237,7 +238,7 @@ function eqt.ShowQuestCard(owner, id, beside)
     card:SetSize(280, 100)
     EllesmereUI.ShowTooltipFrame(card)
 end
-assert(inspect(13, "logo"):find("step 3"), "EUI without the quest skin must keep native guidance")
+assert(inspect(13, "dot"):find("step 3"), "EUI without the quest skin must keep native guidance")
 local unrelated = CreateFrame("Frame")
 EllesmereUI.ShowTooltipFrame(unrelated)
 local function hoverCard(id, marker)
@@ -250,7 +251,7 @@ local function hoverCard(id, marker)
     return card.footer.text
 end
 assert(hoverCard(99, "?"):find("Turn in on your own"))
-assert(hoverCard(16, "logo"):find("Westfall, step 1"))
+assert(hoverCard(16, "dot"):find("Westfall, step 1"))
 local extra = card.height - 100
 card:SetSize(280, 147)
 assert(card.height == 147 + extra and card.footer.text:find("Westfall"), "late reward data must reflow once")
@@ -265,8 +266,8 @@ messages.RXP_STEP_ACTIVATED()
 inspect(13, "!")
 progress = 1
 messages.RXP_STEP_ACTIVATED()
-assert(inspect(10, "logo"):find("Turn in at step 1"))
-assert(inspect(11, "logo"):find("Turn in at step 1"), "first of two upcoming turn-ins wins")
+assert(inspect(10, "dot"):find("Turn in at step 1"))
+assert(inspect(11, "dot"):find("Turn in at step 1"), "first of two upcoming turn-ins wins")
 guide.next = "missing"
 H.fire("QUEST_ACCEPTED")
 row.questID = 99
@@ -292,11 +293,11 @@ H.fire("PLAYER_REGEN_ENABLED")
 local other = hoverCard(10, "?")
 assert(other:find("Off route") and other:find("Westfall"))
 row.nativeHeight = 32
-assert(hoverCard(16, "logo"):find("Turn in at step 1"))
+assert(hoverCard(16, "dot"):find("Turn in at step 1"))
 addon.db.restedXP.enabled = false
 feature:Apply()
 assert(not row.icon:IsShown() and row.height == 32 and QuestScrollFrame.Contents.nextRow == 29,
-    "remove logo and restore compact spacing on disable")
+    "remove dot and restore compact spacing on disable")
 assert(not card.footer:IsShown() and card.height == 100, "restore a visible card on disable")
 addon.db.restedXP.enabled = true
 feature:Apply()

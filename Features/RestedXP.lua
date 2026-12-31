@@ -185,7 +185,7 @@ local function hideMark(button, mark)
     end
 end
 
-local function showMark(button, mark, symbol, logo)
+local function showMark(button, mark, symbol)
     if not mark then
         mark = {}
         marks[button] = mark
@@ -212,10 +212,11 @@ local function showMark(button, mark, symbol, logo)
         end
         if not mark.icon then
             mark.icon = button:CreateTexture(nil, "OVERLAY")
-            mark.icon:SetSize(14, 14)
+            mark.icon:SetSize(10, 10)
+            mark.icon:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            mark.icon:SetVertexColor(24 / 255, 210 / 255, 1)  -- RestedXP v2 title cyan
         end
         marker = mark.icon
-        marker:SetTexture(logo)
     end
     local poi = QuestScrollFrame.Contents:FindButtonByQuestID(button.questID)
     marker:ClearAllPoints()
@@ -240,7 +241,7 @@ local function paint()
         local mark = marks[button]
         local symbol, step = status(button.questID)
         if symbol or step then
-            resized = showMark(button, mark, symbol, route.logo) or resized
+            resized = showMark(button, mark, symbol) or resized
         elseif mark then
             resized = hideMark(button, mark) or resized
         end
@@ -297,8 +298,6 @@ local function refresh()
             error(result)
         elseif coroutine.status(job) == "dead" then
             scan, route = nil, result
-            route.logo = rxp.GetV1Texture and rxp.GetV1Texture("rxp_logo-64")
-                or "Interface/AddOns/RXPGuides/Textures/rxp_logo-64"
             paint()
             fillCard()
             if pendingButton and GameTooltip:IsShown() then
