@@ -117,10 +117,12 @@ local chapters = {
         { elements = { { tag = "turnin", questId = 18, skipIfIncomplete = true } } },
         { elements = { { tag = "isQuestComplete", questId = 19 }, { tag = "turnin", questId = 19 } } },
         { elements = { { tag = "turnin", questId = 19 } } },
-        { elements = {} },
+        { elements = { { tag = "isQuestComplete", questId = 18 }, { tag = "turnin", questId = 18 } } },
         { elements = { { tag = "isQuestComplete", questId = 96772 }, { tag = "turnin", questId = 96772 } } },
     } },
-    side = { key = "side", name = "Optional", steps = { { elements = { { tag = "turnin", questId = 17 } } } } },
+    side = { key = "side", name = "Optional", steps = {
+        { elements = { { tag = "turnin", questId = 17 }, { tag = "turnin", questId = 20, skipIfIncomplete = true } } },
+    } },
 }
 local rxp = {
     settings = { profile = {} },
@@ -155,7 +157,9 @@ else
             if (i >= first or (step.sticky and step.active)) and (not stopKey or i <= stopStep) then
                 for _, e in ipairs(step.elements) do
                     if e.next then
-                        emit("turnin", 17, 1, chapters.side, false)
+                        for _, turnin in ipairs(chapters.side.steps[1].elements) do
+                            emit("turnin", turnin.questId, 1, chapters.side, false, turnin)
+                        end
                     else
                         for _, id in ipairs(e.ids or { e.questId }) do emit(e.tag, id, i, g, true, e) end
                     end
@@ -267,7 +271,8 @@ assert(hoverCard(99, "?"):find("Turn in on your own"))
 assert(hoverCard(96772, "?") .. "\n" == outside, "both tooltips recommend an independent turn-in")
 rxp.settings.profile.disableAutoSkip = true
 assert(hoverCard(96772, "dot"):find("Turn in at Westfall, step 6"))
-assert(hoverCard(18, "?") .. "\n" == outside, "explicit skipIfIncomplete is independent of auto-skip")
+assert(hoverCard(18, "dot"):find("Westfall, step 5"), "explicit skip still applies before a later eligible step")
+assert(hoverCard(20, "?") .. "\n" == outside, "do not recommend a skipped optional detour")
 rxp.settings.profile.disableAutoSkip = false
 assert(hoverCard(96772, "?") .. "\n" == outside, "auto-skip can change without a new scan")
 assert(hoverCard(16, "dot"):find("Westfall, step 1"))
@@ -280,8 +285,10 @@ assert(hoverCard(10, "!"):find("Passed step 1"))
 card:Hide()
 card.scripts.OnHide()
 assert(not card.footer:IsShown() and card.height == 100, "hiding the card releases its extra height")
+inspect(13, "dot")
 progress = 4
 messages.RXP_STEP_ACTIVATED()
+assert(not GameTooltip:IsShown(), "do not leave stale native advice visible after advancing")
 inspect(13, "!")
 progress = 1
 messages.RXP_STEP_ACTIVATED()

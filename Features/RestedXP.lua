@@ -50,7 +50,7 @@ local function indexRoute(guide, progress, checkpoint)
 
     -- RestedXP assigns step.index on display, not when processing a linked
     -- chapter. Its end-of-step callback supplies the filtered index for both.
-    local pending, conditional = {}, {}
+    local pending = {}
     local function visit(tag, id, element, _, _, required)
         if required and quests[id] == nil then quests[id] = false end
         if tag:find("turnin", 1, true) then pending[id] = element end
@@ -58,37 +58,43 @@ local function indexRoute(guide, progress, checkpoint)
     local function finishStep(chapter, step, index, required)
         if not next(pending) then return end
         local location = (chapter == guide and "" or chapter.name .. ", ") .. "step " .. index
+        local targets = required and upcoming or optional
         for id, element in pairs(pending) do
-            if not upcoming[id] then
-                if not required then
-                    optional[id] = optional[id] or location
-                elseif requiresCompletion(id, element, step, chapter) then
-                    conditional[id] = conditional[id] or { location = location, skipIfIncomplete = element.skipIfIncomplete }
+            local target = targets[id]
+            if not target then
+                if requiresCompletion(id, element, step, chapter) then
+                    target = { first = location }
+                    if not element.skipIfIncomplete then target.manual = location end
+                    targets[id] = target
                 else
-                    upcoming[id] = location
+                    targets[id] = location
                 end
+            elseif type(target) == "table" and not target.always then
+                if not element.skipIfIncomplete then target.manual = target.manual or location end
+                if not requiresCompletion(id, element, step, chapter) then target.always = location end
             end
         end
         wipe(pending)
     end
     local complete = rxp.orphans:ScanRouteQuests(guide, visit, checkpoint, progress, nil, nil, finishStep) ~= false
     return { guide = guide, progress = progress, quests = next(quests) and quests,
-        upcoming = upcoming, conditional = conditional, optional = optional, complete = complete }
+        upcoming = upcoming, optional = optional, complete = complete }
+end
+
+-- Keep the earliest eligible step as objectives or auto-skip settings change.
+local function eligible(target, id)
+    if type(target) ~= "table" then return target end
+    local complete = rxp.IsQuestComplete(id)
+    if not issecretvalue(complete) and complete then return target.first end
+    if rxp.isHidden or rxp.settings.profile.disableAutoSkip then return target.manual end
+    return target.always
 end
 
 local function status(id)
     if not route or not route.quests or issecretvalue(id) or not id or id <= 0 then return end
-    local gated = route.conditional[id]
-    if gated then
-        -- Both auto-skip and objective progress can change without a new route.
-        if not gated.skipIfIncomplete and (rxp.isHidden or rxp.settings.profile.disableAutoSkip) then
-            return nil, gated.location
-        end
-        local complete = rxp.IsQuestComplete(id)
-        if not issecretvalue(complete) and complete then return nil, gated.location end
-        if not route.upcoming[id] then return "?" end
-    end
-    if route.upcoming[id] then return nil, route.upcoming[id] end
+    local step = eligible(route.upcoming[id], id)
+    if step then return nil, step end
+    if route.upcoming[id] then return "?" end
     local past = route.quests[id]
     return past and "!" or "?", past
 end
@@ -97,7 +103,8 @@ local function guidance(id)
     local symbol, step = status(id)
     if not symbol then return step and ("Turn in at " .. step .. ".") end
     local reason = step and ("Passed " .. step .. ". ") or ""
-    if route.optional[id] then return reason .. "Optional detour: " .. route.optional[id] .. "." end
+    local detour = eligible(route.optional[id], id)
+    if detour then return reason .. "Optional detour: " .. detour .. "." end
     if not route.complete then
         return (step and reason or "No turn-in found. ") .. "Some chapters are unavailable."
     end
@@ -111,7 +118,7 @@ local function tooltipText(id)
 end
 
 local tracker, card, footer, baseHeight
-local pendingButton
+local pendingButton, nativeOwner
 
 local function clearCard()
     if not baseHeight then return end
@@ -187,6 +194,7 @@ local function nativeTooltip(button, id)
     if GameTooltip:IsForbidden() or not GameTooltip:IsOwned(button) then return end
     local text = tooltipText(id)
     if not text then return end
+    nativeOwner = button
     GameTooltip:AddLine(text, 1, 1, 1, true)
     GameTooltip:Show()
 end
@@ -284,6 +292,10 @@ end
 
 local function clear()
     scan, route, pendingButton = nil, nil, nil
+    if nativeOwner and not GameTooltip:IsForbidden() and GameTooltip:IsOwned(nativeOwner) then
+        GameTooltip:Hide()
+    end
+    nativeOwner = nil
     clearCard()
     local resized = false
     for button, mark in pairs(marks) do
