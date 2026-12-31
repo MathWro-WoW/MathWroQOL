@@ -230,6 +230,21 @@ function UI.BuildOtherAddonTweaks(parentCategory)
         UI.Text(pally, "Requires PallyPower Forever and a Paladin. Outside combat, hide the buff bar only when your assigned blessings are confirmed present with more than four minutes remaining. Missing or unknown buffs keep it visible.")
         UI.Text(pally, "Combat restores normal access to the enabled buff buttons. Other paladins' assignments, seals, Righteous Fury and auras are not checked. Assignments and minimap access are unchanged. This option cannot be changed in combat.")
         children[#children + 1] = pally
+
+        local rested = UI.Page(page.category, "RestedXP")
+        local function restedAvailable()
+            return UI.IsAddonLoaded("RXPGuides") and outOfCombat()
+        end
+        UI.Header(rested, "Quest Log")
+        UI.Checkbox(rested, "restedXP_enabled", "Show turn-in guidance in the quest log", false,
+            function() return readDB("restedXP").enabled == true end,
+            function(value)
+                editDB("restedXP").enabled = value == true
+                addon:NotifyFeature("restedXP")
+            end, gate(restedAvailable))
+        UI.Text(rested, "Hover over a quest to see its turn-in step in the Blizzard or EllesmereUI tooltip. A cyan dot means a turn-in is ahead. A gold ? means the turn-in is missing or conditional. A red ! marks a step you passed.")
+        UI.Text(rested, "Only available chapters can be checked. Quests are never abandoned. Requires RestedXP Guides and can only be changed outside combat.")
+        children[#children + 1] = rested
     end
     for _, child in ipairs(children) do
         local target = child.category

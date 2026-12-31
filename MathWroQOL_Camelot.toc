@@ -2,9 +2,9 @@
 ## Title: MathWro QOL
 ## Notes: Quality of Life improvements by MathWro
 ## Author: MathWro
-## Version: 1.26.0
+## Version: 1.27.0
 ## X-Curse-Project-ID: 1482222
-## OptionalDeps: ElvUI, EllesmereUI, EllesmereUIActionBars, EllesmereUIRaidFrames, EllesmereUICooldownManager, Masque, CooldownManagerCentered, LibSharedMedia-3.0, SharedMedia, SharedMedia_MyMedia, PallyPower
+## OptionalDeps: ElvUI, EllesmereUI, EllesmereUIActionBars, EllesmereUIRaidFrames, EllesmereUICooldownManager, Masque, CooldownManagerCentered, LibSharedMedia-3.0, SharedMedia, SharedMedia_MyMedia, PallyPower, RXPGuides
 ## SavedVariables: MathWroQOLDB
 
 Libs\LibStub\LibStub.lua
@@ -41,6 +41,7 @@ Features\AuctionFilter.lua
 Features\AuctionTotalIncoming.lua
 Features\HearthstoneZone.lua
 Features\PallyPower.lua
+Features\RestedXP.lua
 Features\CombatLog.lua
 Features\CVarSettings.lua
 Features\EditModeNudge.lua

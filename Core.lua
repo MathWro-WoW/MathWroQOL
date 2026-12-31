@@ -62,6 +62,9 @@ local defaults = {
     pallyPower = {
         enabled = false,
     },
+    restedXP = {
+        enabled = false,
+    },
     buffHealthColor = {
         enabled = false,
         selectedBuff = buffProfiles.order[1],

@@ -24,7 +24,7 @@ Validate on each client affected by the change:
 
 1. Load the addon, run `/reload`, and check the default error frame or BugGrabber/BugSack.
 2. Open `/mqol` and inspect controls at the current UI scale: sliders, scrolling dropdowns, color selection, input dialogs, Defaults, unavailable providers, and combat locks.
-3. Confirm Retail omits PallyPower, while Forever omits Bloodlust, Heroic Strike, and Folio. Check shared features against the character's actual spells, items, and installed providers.
+3. Confirm Retail omits PallyPower and RestedXP, while Forever omits Bloodlust, Heroic Strike, and Folio. Check shared features against the character's actual spells, items, and installed providers.
 4. Exercise combat entry/exit, Edit Mode selection and dragging, feature disable/re-enable, and missing dependencies.
 5. Verify saved preferences after `/reload` and a full logout/relaunch on both clients. Their settings are stored separately.
 
@@ -66,6 +66,12 @@ Enable the feature, bind at an inn, travel away, and hover the Hearthstone from 
 ### Heroic Strike companion
 
 On Retail Arms, check repeated procs in combat, an Ellesmere Buffs row with no other buffs, and live icon-size/crop/border changes. The companion must remain adjacent, match the row's appearance, and disappear when consumed or its parent is hidden. Test native CDM and Ellesmere CDM independently. Automated coverage: `tests/HeroicStrike_smoke.lua`.
+
+### RestedXP quest log
+
+On Forever, enable `/mqol` → Integrations → RestedXP. With no guide selected, expect no marks. Load a leveling guide and check a side quest (gold ?), an earlier turn-in (red !), and current and later chapter turn-ins (cyan dot). Hover for the reason and any missing-chapter warning, without a current chapter heading. On the Speedrun route, check The Dragon's Journal before and after completion: the gold ? should say “Off route. Turn in on your own.” without a step, then change to a cyan dot with the Western Plaguelands turn-in step. Advance, rewind, switch guides, collapse headers, search and reopen the log. Check completed quests, long titles, POI and checkbox clearance, tracking clicks, combat exit, `/reload` and disabling. No quest should be abandoned. Automated coverage: `tests/RestedXP_smoke.lua` and `tests/Config_AddonTweaks_smoke.lua`.
+
+With EllesmereUI absent, its quest log skin off, and its quest cards active, hover over quest titles. Check the first upcoming step, a later chapter's name and step, optional detours, passed steps, and quests that need a separate trip. Missing chapters must not imply a definite detour. Verify **?** and **!** sit under the quest bubbles with objectives both shown and hidden, without inline guidance. Check long wrapped card text, cached and pending rewards, moving between log rows and the standalone tracker, and disabling while a card is visible. No duplicate lines or extra height should remain.
 
 ### PallyPower auto-hide
 
