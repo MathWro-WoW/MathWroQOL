@@ -14,7 +14,7 @@ end
 -- Use RestedXP's filtered steps, quest ID conversions and route links. Its own
 -- cleanup list excludes completed quests and doesn't distinguish past turn-ins.
 local function indexRoute(guide, progress, checkpoint)
-    local quests, optional = {}, {}
+    local quests, upcoming, optional = {}, {}, {}
     local function remember(tag, id, _, step, chapter)
         if tag:find("turnin", 1, true) then
             quests[id] = chapter == guide and ("step " .. step.index) or chapter.name
@@ -36,31 +36,44 @@ local function indexRoute(guide, progress, checkpoint)
         rxp.orphans:ScanRouteQuests(guide, remember, checkpoint, 1, guide.key, progress - 1)
     end
 
-    -- A later opportunity always wins, including active sticky and looping steps.
-    local complete = rxp.orphans:ScanRouteQuests(guide, function(tag, id, _, _, _, required)
-        if not required then
-            if tag:find("turnin", 1, true) then optional[id] = true end
-        elseif tag:find("turnin", 1, true) then
-            quests[id] = true
-        elseif quests[id] == nil then
-            quests[id] = false
+    -- RestedXP assigns step.index on display, not when processing a linked
+    -- chapter. Its end-of-step callback supplies the filtered index for both.
+    local pending = {}
+    local function visit(tag, id, _, _, _, required)
+        if required and quests[id] == nil then quests[id] = false end
+        if tag:find("turnin", 1, true) then pending[#pending + 1] = id end
+    end
+    local function finishStep(chapter, _, index, required)
+        if #pending == 0 then return end
+        local targets = required and upcoming or optional
+        local location = (chapter == guide and "" or chapter.name .. ", ") .. "step " .. index
+        for i, id in ipairs(pending) do
+            if not targets[id] then targets[id] = location end
         end
-    end, checkpoint, progress) ~= false
-    return { guide = guide, progress = progress, quests = next(quests) and quests, optional = optional, complete = complete }
+        wipe(pending)
+    end
+    local complete = rxp.orphans:ScanRouteQuests(guide, visit, checkpoint, progress, nil, nil, finishStep) ~= false
+    return { guide = guide, progress = progress, quests = next(quests) and quests,
+        upcoming = upcoming, optional = optional, complete = complete }
 end
 
 local function status(id)
     if not route or not route.quests or issecretvalue(id) or not id or id <= 0 then return end
+    if route.upcoming[id] then return nil, route.upcoming[id] end
     local turnIn = route.quests[id]
-    if turnIn ~= true then return turnIn and "!" or "?", turnIn end
+    return turnIn and "!" or "?", turnIn
 end
 
 local function tooltip(_, button, id)
     if not enabled() or GameTooltip:IsForbidden() or not GameTooltip:IsOwned(button) then return end
     local symbol, turnIn = status(id)
-    if not symbol then return end
+    if not symbol and not turnIn then return end
     GameTooltip:AddLine("RestedXP: " .. route.guide.name, 1, 0.82, 0, true)
-    if turnIn then
+    if not symbol then
+        GameTooltip:AddLine("Turn in at " .. turnIn .. ".", 0.4, 1, 0.4, true)
+        GameTooltip:Show()
+        return
+    elseif turnIn then
         GameTooltip:AddLine("Turn-in was at " .. turnIn .. ".", 1, 1, 1, true)
     elseif turnIn == false then
         GameTooltip:AddLine("Quest mentioned, but no turn-in on this route.", 1, 1, 1, true)
@@ -68,7 +81,7 @@ local function tooltip(_, button, id)
         GameTooltip:AddLine(route.complete and "Quest not in this route." or "Quest not found in the available chapters.", 1, 1, 1, true)
     end
     if route.optional[id] then
-        GameTooltip:AddLine("A turn-in is available on an optional path.", 1, 0.82, 0, true)
+        GameTooltip:AddLine("Optional turn-in: " .. route.optional[id] .. ".", 1, 0.82, 0, true)
     end
     if not route.complete then
         GameTooltip:AddLine("Some linked chapters are unavailable. A later turn-in is possible.", 1, 0.82, 0, true)
@@ -76,7 +89,23 @@ local function tooltip(_, button, id)
     GameTooltip:Show()
 end
 
+-- The native 20px POI sits 4px below the row top. Compact rows without
+-- objectives need extra height to keep the marker clear of the next POI.
+local MIN_MARKED_HEIGHT = 42
+
+local function hideMark(button, mark)
+    mark.tint:Hide()
+    mark.label:Hide()
+    if mark.originalHeight then
+        button:SetHeight(mark.originalHeight)
+        mark.originalHeight = nil
+        return true
+    end
+end
+
 local function paint()
+    local contents = QuestScrollFrame.Contents
+    local resized = false
     for button in QuestScrollFrame.titleFramePool:EnumerateActive() do
         local mark = marks[button]
         local symbol = status(button.questID)
@@ -85,10 +114,22 @@ local function paint()
                 local tint = button:CreateTexture(nil, "BACKGROUND")
                 tint:SetPoint("TOPLEFT", button.Text, -2, 2)
                 tint:SetPoint("BOTTOMRIGHT", button.Text, 2, -2)
-                local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-                label:SetPoint("TOP", button, "TOPLEFT", 1, -6)
+                local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 mark = { tint = tint, label = label }
                 marks[button] = mark
+            end
+            local poi = contents:FindButtonByQuestID(button.questID)
+            mark.label:ClearAllPoints()
+            if poi then
+                mark.label:SetPoint("TOP", poi, "BOTTOM", 0, -2)
+            else
+                mark.label:SetPoint("TOP", button, "TOPLEFT", 16, -26)
+            end
+            local height = button:GetHeight()
+            if height < MIN_MARKED_HEIGHT then
+                mark.originalHeight = height
+                button:SetHeight(MIN_MARKED_HEIGHT)
+                resized = true
             end
             local green = symbol == "!" and 0.22 or 0.78
             mark.tint:SetColorTexture(1, green, 0.1, 0.19)
@@ -97,18 +138,19 @@ local function paint()
             mark.tint:Show()
             mark.label:Show()
         elseif mark then
-            mark.tint:Hide()
-            mark.label:Hide()
+            resized = hideMark(button, mark) or resized
         end
     end
+    if resized then contents:Layout() end
 end
 
 local function clear()
     scan, route = nil, nil
-    for _, mark in pairs(marks) do
-        mark.tint:Hide()
-        mark.label:Hide()
+    local resized = false
+    for button, mark in pairs(marks) do
+        resized = hideMark(button, mark) or resized
     end
+    if resized then QuestScrollFrame.Contents:Layout() end
 end
 
 local function refresh()
@@ -175,7 +217,12 @@ local function attach()
     events:UnregisterEvent("ADDON_LOADED")
     if not hooked then
         hooked = true
-        hooksecurefunc("QuestLogQuests_Update", refresh)
+        hooksecurefunc("QuestLogQuests_Update", function()
+            if not enabled() then return end
+            -- Blizzard recalculates each acquired row's height on every rebuild.
+            for _, mark in pairs(marks) do mark.originalHeight = nil end
+            refresh()
+        end)
         QuestScrollFrame:HookScript("OnShow", refresh)
         EventRegistry:RegisterCallback("QuestMapLogTitleButton.OnEnter", tooltip, RestedXP)
     end

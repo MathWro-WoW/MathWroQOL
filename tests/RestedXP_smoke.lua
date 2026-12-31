@@ -9,7 +9,10 @@ local secret = {}
 function issecretvalue(value) return value == secret end
 function debugprofilestop() clock = clock + 1; return clock end
 function wipe(t) for k in pairs(t) do t[k] = nil end end
-function QuestLogQuests_Update() update() end
+function QuestLogQuests_Update()
+    for button in pairs(rows) do button.height = button.nativeHeight end
+    update()
+end
 function hooksecurefunc(name, callback)
     assert(name == "QuestLogQuests_Update" and not update)
     update = callback
@@ -25,13 +28,24 @@ function QuestScrollFrame:IsVisible() return visible end
 QuestScrollFrame.titleFramePool = { EnumerateActive = function() return pairs(rows) end }
 local function region()
     local r = CreateFrame("Frame")
-    function r:SetPoint() end
+    function r:SetPoint(point, anchor, relative, x, y)
+        self.point, self.anchor, self.relative, self.x, self.y = point, anchor, relative, x, y
+    end
+    function r:ClearAllPoints() self.anchor = nil end
     function r:SetColorTexture(_, green) self.green = green end
     function r:SetTextColor() end
     return r
 end
-local row = { Text = {}, questID = 99 }
+local row = { Text = {}, questID = 99, nativeHeight = 32, height = 32 }
 rows[row] = true
+function row:GetHeight() return self.height end
+function row:SetHeight(height) self.height = height end
+local bubble = {}
+QuestScrollFrame.Contents = {}
+function QuestScrollFrame.Contents:FindButtonByQuestID(id)
+    if id == row.questID then return bubble end
+end
+function QuestScrollFrame.Contents:Layout() self.nextRow = row.height - 3 end
 function row:CreateTexture() self.tint = region(); return self.tint end
 function row:CreateFontString() self.label = region(); return self.label end
 GameTooltip = CreateFrame("Frame")
@@ -44,10 +58,18 @@ local function inspect(id, expected)
     H.flush()
     assert(row.tint:IsShown() == (expected ~= nil) and row.label:IsShown() == (expected ~= nil),
         "wrong highlight after recycling row for " .. tostring(id))
-    if expected then assert(row.label.text == expected, "wrong status for " .. id) end
+    if expected then
+        assert(row.label.text == expected, "wrong status for " .. id)
+        assert(row.label.anchor == bubble and row.label.point == "TOP" and row.label.relative == "BOTTOM"
+            and row.label.x == 0 and row.label.y < 0, "center the warning under the current quest bubble")
+        if row.nativeHeight < 38 then
+            assert(QuestScrollFrame.Contents.nextRow >= 24 - row.label.y + 12, "leave space before the next bubble")
+        else
+            assert(row.height == row.nativeHeight, "do not expand rows with room for a marker")
+        end
+    end
     GameTooltip.text = ""
     EventRegistry:TriggerEvent("QuestMapLogTitleButton.OnEnter", row, id)
-    if not expected then assert(GameTooltip.text == "", "unexpected tooltip") end
     return GameTooltip.text
 end
 
@@ -81,10 +103,11 @@ function rxp:UnregisterMessage(key, callback) assert(messages[key] == callback);
 if arg[1] then
     assert(loadfile(arg[1]))("RXPGuides", rxp)
 else
-    function rxp.orphans:ScanRouteQuests(g, visit, checkpoint, first, stopKey, stopStep)
+    function rxp.orphans:ScanRouteQuests(g, visit, checkpoint, first, stopKey, stopStep, onStep)
         local function emit(tag, id, index, chapter, required)
             checkpoint()
             visit(tag, id, nil, chapter.steps[index], chapter, required)
+            if onStep then onStep(chapter, chapter.steps[index], index, required) end
         end
         if g == chapters.start then
             emit("turnin", 9, 1, g, true)
@@ -134,18 +157,26 @@ local initial = scans
 local outside = inspect(99, "?")
 assert(outside:find("Elwynn") and outside:find("not in this route"))
 local gold = row.tint.green
+bubble = {}
+row.nativeHeight = 58
 assert(inspect(10, "!"):find("step 1") and row.tint.green ~= gold)
 assert(inspect(9, "!"):find("Northshire"), "previous chapter turn-in")
 assert(inspect(14, "?"):find("mentioned"), "accept without a turn-in")
-assert(inspect(17, "?"):find("optional path"))
-for _, id in ipairs({ 11, 12, 13, 15, 16, secret, 0 }) do inspect(id, nil) end
+assert(inspect(17, "?"):find("Optional turn%-in: Optional, step 1"))
+assert(inspect(11):find("Turn in at step 4"), "later turn-in overrides the past one")
+assert(inspect(12):find("Turn in at step 2"), "active sticky turn-in")
+assert(inspect(13):find("Turn in at step 3"), "current step")
+assert(inspect(15):find("Turn in at step 4"), "multi-quest turn-in")
+assert(inspect(16):find("Turn in at Westfall, step 1"), "linked chapter without display indices")
+assert(inspect(secret) == "" and inspect(0) == "", "unavailable quest IDs have no tooltip")
 assert(scans == initial, "row refreshes must reuse the route")
 progress = 4
 messages.RXP_STEP_ACTIVATED()
 inspect(13, "!")
 progress = 1
 messages.RXP_STEP_ACTIVATED()
-inspect(10, nil)
+assert(inspect(10):find("Turn in at step 1"))
+assert(inspect(11):find("Turn in at step 1"), "first of two upcoming turn-ins wins")
 guide.next = "missing"
 H.fire("QUEST_ACCEPTED")
 assert(inspect(99, "?"):find("unavailable"), "incomplete routes must not claim certainty")
@@ -162,18 +193,25 @@ assert(scans == before, "no guide loading in combat")
 H.inCombat = false
 H.fire("PLAYER_REGEN_ENABLED")
 assert(inspect(10, "?"):find("Westfall"))
-inspect(16, nil)
+assert(inspect(16):find("Turn in at step 1"))
+row.nativeHeight = 32
+inspect(99, "?")
+addon.db.restedXP.enabled = false
+feature:Apply()
+assert(row.height == 32 and QuestScrollFrame.Contents.nextRow == 29, "restore compact spacing on disable")
+addon.db.restedXP.enabled = true
+feature:Apply()
 rxp.currentGuide = guide
 messages.RXP_GUIDE_LOADED()
 addon.db.restedXP.enabled = false
 feature:Apply()
 H.flush()
 assert(not next(messages) and not row.label:IsShown(), "disable cancels queued work and removes marks")
-inspect(99, nil)
+assert(inspect(99) == "", "disabled tooltip must be inert")
 addon.db.restedXP.enabled = true
 feature:Apply()
 inspect(99, "?")
 rxp.currentGuide = nil
 messages.RXP_GUIDE_LOADED()
-inspect(99, nil)
-print("RestedXP quest log smoke PASS: guide history, upcoming turn-ins, unavailable links, row reuse and cleanup")
+assert(inspect(99) == "", "unloading guide must clear the tooltip")
+print("RestedXP quest log smoke PASS: turn-in steps, linked chapters, marker placement, row reuse and cleanup")

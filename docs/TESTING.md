@@ -71,6 +71,8 @@ On Retail Arms, check repeated procs in combat, an Ellesmere Buffs row with no o
 
 On Forever, enable `/mqol` → Integrations → RestedXP. With no guide selected, expect no marks. Load a leveling guide and check a side quest (gold ?), an earlier turn-in (red !), and current and later chapter turn-ins (unmarked). Hover for the guide name, reason and any missing-chapter warning. Advance, rewind, switch guides, collapse headers, search and reopen the log. Check completed quests, long titles, POI and checkbox clearance, tracking clicks, combat exit, `/reload` and disabling. No quest should be abandoned. Automated coverage: `tests/RestedXP_smoke.lua` and `tests/Config_AddonTweaks_smoke.lua`.
 
+Hover over an unmarked quest with multiple turn-ins and confirm the first upcoming step is shown. Check a later chapter's name and step. Verify **?** and **!** sit under the quest bubbles with objectives both shown and hidden. Disable the integration and confirm compact row spacing returns.
+
 ### PallyPower auto-hide
 
 On Forever, expand/collapse Integrations, confirm saved integration preferences, enable auto-hide, finish blessings, and remove one. The bar must return for missing or unknown buffs and at the four-minute refresh threshold. Check personal overrides, roster changes, death/resurrection, restricted/PvP state, entering combat while hidden, combat `/reload`, and disable/re-enable. Inspect native aura overlays as well as the secure casting buttons. Automated coverage: `tests/PallyPower_smoke.lua` and `tests/Config_AddonTweaks_smoke.lua`.
