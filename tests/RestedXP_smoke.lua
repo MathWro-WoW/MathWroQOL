@@ -108,13 +108,23 @@ local guide = { key = "a", name = "Elwynn", group = "Leveling", steps = {
     { index = 3, elements = { { tag = "turnin", questId = 13 }, { tag = "accept", questId = 14 } } },
     { index = 4, elements = { { tag = "turninmultiple", ids = { 11, 15 } }, { tag = "clicknext", next = "side" } } },
 }, next = "b" }
+local journalComplete = false
 local chapters = {
     a = guide,
     start = { key = "start", name = "Northshire", steps = { { elements = { { tag = "turnin", questId = 9 } } } }, next = "a" },
-    b = { key = "b", name = "Westfall", steps = { { elements = { { tag = "dailyturnin", ids = { 16 } } } } } },
+    b = { key = "b", name = "Westfall", steps = {
+        { elements = { { tag = "dailyturnin", ids = { 16 } } } },
+        { elements = { { tag = "turnin", questId = 18, skipIfIncomplete = true } } },
+        { elements = { { tag = "isQuestComplete", questId = 19 }, { tag = "turnin", questId = 19 } } },
+        { elements = { { tag = "turnin", questId = 19 } } },
+        { elements = {} },
+        { elements = { { tag = "isQuestComplete", questId = 96772 }, { tag = "turnin", questId = 96772 } } },
+    } },
     side = { key = "side", name = "Optional", steps = { { elements = { { tag = "turnin", questId = 17 } } } } },
 }
 local rxp = {
+    settings = { profile = {} },
+    IsQuestComplete = function(id) return id == 96772 and journalComplete end,
     guideList = { Leveling = { defaultGroup_ = "Leveling", defaultGuide_ = "start" } },
     GetGuideProgress = function() return progress end,
     ProcessGuideTable = function(g) return g end,
@@ -132,18 +142,14 @@ if arg[1] then
     assert(loadfile(arg[1]))("RXPGuides", rxp)
 else
     function rxp.orphans:ScanRouteQuests(g, visit, checkpoint, first, stopKey, stopStep, onStep)
-        local function emit(tag, id, index, chapter, required)
+        local function emit(tag, id, index, chapter, required, element)
             checkpoint()
-            visit(tag, id, nil, chapter.steps[index], chapter, required)
+            visit(tag, id, element or chapter.steps[index].elements[1], chapter.steps[index], chapter, required)
             if onStep then onStep(chapter, chapter.steps[index], index, required) end
         end
         if g == chapters.start then
             emit("turnin", 9, 1, g, true)
             g = guide
-        end
-        if g == chapters.b then
-            emit("dailyturnin", 16, 1, g, true)
-            return
         end
         for i, step in ipairs(g.steps) do
             if (i >= first or (step.sticky and step.active)) and (not stopKey or i <= stopStep) then
@@ -151,14 +157,15 @@ else
                     if e.next then
                         emit("turnin", 17, 1, chapters.side, false)
                     else
-                        for _, id in ipairs(e.ids or { e.questId }) do emit(e.tag, id, i, g, true) end
+                        for _, id in ipairs(e.ids or { e.questId }) do emit(e.tag, id, i, g, true, e) end
                     end
                 end
             end
         end
         if stopKey then return g end
+        if not g.next then return end
         if not chapters[g.next] then return false end
-        emit("dailyturnin", 16, 1, chapters.b, true)
+        return self:ScanRouteQuests(chapters[g.next], visit, checkpoint, 1, nil, nil, onStep)
     end
 end
 local scan = rxp.orphans.ScanRouteQuests
@@ -187,7 +194,7 @@ H.flush()
 assert(GameTooltip.text:find("Off route"), "hovering while the route loads must not require a second hover")
 local initial = scans
 local outside = inspect(99, "?")
-assert(outside:find("Elwynn") and outside:find("Off route") and outside:find("Turn in on your own"))
+assert(not outside:find("Elwynn") and outside:find("Off route") and outside:find("Turn in on your own"))
 local gold = row.tint.green
 bubble = {}
 row.nativeHeight = 58
@@ -201,6 +208,13 @@ assert(inspect(12, "dot"):find("Turn in at step 2"), "active sticky turn-in")
 assert(inspect(13, "dot"):find("Turn in at step 3"), "current step")
 assert(inspect(15, "dot"):find("Turn in at step 4"), "multi-quest turn-in")
 assert(inspect(16, "dot"):find("Turn in at Westfall, step 1"), "linked chapter without display indices")
+local gated = inspect(96772, "?")
+assert(gated:find("before Westfall, step 6") and gated:find("skips the turn%-in"))
+assert(inspect(18, "?"):find("before Westfall, step 2"), "turn-in element can require completion too")
+assert(inspect(19, "dot"):find("Westfall, step 4"), "later unconditional turn-in is still on route")
+journalComplete = true
+assert(inspect(96772, "dot"):find("Turn in at Westfall, step 6"), "completion changes without a new route")
+journalComplete = false
 assert(inspect(secret) == "" and inspect(0) == "", "unavailable quest IDs have no tooltip")
 assert(scans == initial, "row refreshes must reuse the route")
 
@@ -246,11 +260,18 @@ local function hoverCard(id, marker)
     GameTooltip:Hide()
     eqt.ShowQuestCard(row, id, QuestMapFrame)
     assert(card.footer:IsShown() and card.footer.anchor == card and not GameTooltip:IsShown())
-    assert(card.footer.text:find(string.char(10)), "separate the guide heading from the turn-in advice")
+    assert(not card.footer.text:find(rxp.currentGuide.name, 1, true), "omit the current chapter")
     assert(card.height >= 100 + card.footer:GetStringHeight() and card.paintedHeight == card.height)
     return card.footer.text
 end
 assert(hoverCard(99, "?"):find("Turn in on your own"))
+assert(hoverCard(96772, "?") .. "\n" == gated, "both tooltips explain conditional speedrun turn-ins")
+assert(card.height >= 136, "wrapped guidance must fit inside the quest card")
+rxp.settings.profile.disableAutoSkip = true
+assert(hoverCard(96772, "dot"):find("Turn in at Westfall, step 6"))
+assert(hoverCard(18, "?"):find("skips"), "explicit skipIfIncomplete is independent of auto-skip")
+rxp.settings.profile.disableAutoSkip = false
+assert(hoverCard(96772, "?"):find("skips"), "auto-skip can change without a new scan")
 assert(hoverCard(16, "dot"):find("Westfall, step 1"))
 local extra = card.height - 100
 card:SetSize(280, 147)
@@ -277,7 +298,6 @@ H.flush()
 assert(card.footer:IsShown() and card.footer.text:find("unavailable"), "finish a scan under an open card")
 local uncertain = hoverCard(99, "?")
 assert(uncertain:find("unavailable") and not uncertain:find("on your own"), "incomplete routes must not claim certainty")
-assert(card.height >= 136, "wrapped guidance must fit inside the quest card")
 visible = false
 local before = scans
 rxp.currentGuide = chapters.b
@@ -291,7 +311,7 @@ assert(scans == before, "no guide loading in combat")
 H.inCombat = false
 H.fire("PLAYER_REGEN_ENABLED")
 local other = hoverCard(10, "?")
-assert(other:find("Off route") and other:find("Westfall"))
+assert(other:find("Off route") and not other:find("Westfall"))
 row.nativeHeight = 32
 assert(hoverCard(16, "dot"):find("Turn in at step 1"))
 addon.db.restedXP.enabled = false

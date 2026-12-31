@@ -242,7 +242,7 @@ function UI.BuildOtherAddonTweaks(parentCategory)
                 editDB("restedXP").enabled = value == true
                 addon:NotifyFeature("restedXP")
             end, gate(restedAvailable))
-        UI.Text(rested, "Hover over a quest to see its turn-in step in the Blizzard or EllesmereUI tooltip. A cyan dot means a turn-in is ahead. A gold ? means none was found on the main route. A red ! marks a step you passed.")
+        UI.Text(rested, "Hover over a quest to see its turn-in step in the Blizzard or EllesmereUI tooltip. A cyan dot means a turn-in is ahead. A gold ? means the turn-in is missing or conditional. A red ! marks a step you passed.")
         UI.Text(rested, "Only available chapters can be checked. Quests are never abandoned. Requires RestedXP Guides and can only be changed outside combat.")
         children[#children + 1] = rested
     end

@@ -11,6 +11,18 @@ local function enabled()
     return addon.db.restedXP.enabled
 end
 
+-- ScanRouteQuests reports turn-ins even when a step guard will skip them.
+local function requiresCompletion(id, element, step, chapter)
+    if element.skipIfIncomplete then return true end
+    for _, guard in ipairs(step.elements) do
+        if guard.tag == "isQuestComplete" and not guard.reverse
+            and rxp.GetQuestId(guard.questId, chapter, true) == id then
+            return true
+        end
+    end
+    return false
+end
+
 -- Use RestedXP's filtered steps, quest ID conversions and route links. Its own
 -- cleanup list excludes completed quests and doesn't distinguish past turn-ins.
 local function indexRoute(guide, progress, checkpoint)
@@ -38,27 +50,44 @@ local function indexRoute(guide, progress, checkpoint)
 
     -- RestedXP assigns step.index on display, not when processing a linked
     -- chapter. Its end-of-step callback supplies the filtered index for both.
-    local pending = {}
-    local function visit(tag, id, _, _, _, required)
+    local pending, conditional = {}, {}
+    local function visit(tag, id, element, _, _, required)
         if required and quests[id] == nil then quests[id] = false end
-        if tag:find("turnin", 1, true) then pending[#pending + 1] = id end
+        if tag:find("turnin", 1, true) then pending[id] = element end
     end
-    local function finishStep(chapter, _, index, required)
-        if #pending == 0 then return end
-        local targets = required and upcoming or optional
+    local function finishStep(chapter, step, index, required)
+        if not next(pending) then return end
         local location = (chapter == guide and "" or chapter.name .. ", ") .. "step " .. index
-        for i, id in ipairs(pending) do
-            if not targets[id] then targets[id] = location end
+        for id, element in pairs(pending) do
+            if not upcoming[id] then
+                if not required then
+                    optional[id] = optional[id] or location
+                elseif requiresCompletion(id, element, step, chapter) then
+                    conditional[id] = conditional[id] or { location = location, skipIfIncomplete = element.skipIfIncomplete }
+                else
+                    upcoming[id] = location
+                end
+            end
         end
         wipe(pending)
     end
     local complete = rxp.orphans:ScanRouteQuests(guide, visit, checkpoint, progress, nil, nil, finishStep) ~= false
     return { guide = guide, progress = progress, quests = next(quests) and quests,
-        upcoming = upcoming, optional = optional, complete = complete }
+        upcoming = upcoming, conditional = conditional, optional = optional, complete = complete }
 end
 
 local function status(id)
     if not route or not route.quests or issecretvalue(id) or not id or id <= 0 then return end
+    local gated = route.conditional[id]
+    if gated then
+        -- Both auto-skip and objective progress can change without a new route.
+        if not gated.skipIfIncomplete and (rxp.isHidden or rxp.settings.profile.disableAutoSkip) then
+            return nil, gated.location
+        end
+        local complete = rxp.IsQuestComplete(id)
+        if not issecretvalue(complete) and complete then return nil, gated.location end
+        if not route.upcoming[id] then return "?", gated.location end
+    end
     if route.upcoming[id] then return nil, route.upcoming[id] end
     local past = route.quests[id]
     return past and "!" or "?", past
@@ -67,6 +96,9 @@ end
 local function guidance(id)
     local symbol, step = status(id)
     if not symbol then return step and ("Turn in at " .. step .. ".") end
+    if symbol == "?" and step then
+        return "Complete it before " .. step .. " or the guide skips the turn-in."
+    end
     local reason = step and ("Passed " .. step .. ". ") or ""
     if route.optional[id] then return reason .. "Optional detour: " .. route.optional[id] .. "." end
     if not route.complete then
@@ -74,6 +106,11 @@ local function guidance(id)
     end
     if not step then reason = step == false and "No turn-in listed. " or "Off route. " end
     return reason .. "Turn in on your own."
+end
+
+local function tooltipText(id)
+    local text = guidance(id)
+    if text then return "|cffffd100RestedXP:|r " .. text end
 end
 
 local tracker, card, footer, baseHeight
@@ -91,14 +128,14 @@ local function fillCard()
     if not card or not route or baseHeight then return end
     local owner, id, beside = tracker.QuestCardOwner()
     if not owner or not beside or beside ~= QuestMapFrame then return end
-    local text = guidance(id)
+    local text = tooltipText(id)
     if not text then return end
 
     if tracker.GetFont and EllesmereUI.GetFontOutlineFlag then
         footer:SetFont(tracker.GetFont(), 12, EllesmereUI.GetFontOutlineFlag("questTracker"))
     end
     footer:SetWidth(card:GetWidth() - 20)
-    footer:SetText("|cffffd100RestedXP: " .. route.guide.name .. "|r\n" .. text)
+    footer:SetText(text)
     footer:Show()
     baseHeight = card:GetHeight()
     card:SetHeight(baseHeight + math.ceil(footer:GetStringHeight()) + 10)
@@ -151,9 +188,8 @@ end
 
 local function nativeTooltip(button, id)
     if GameTooltip:IsForbidden() or not GameTooltip:IsOwned(button) then return end
-    local text = guidance(id)
+    local text = tooltipText(id)
     if not text then return end
-    GameTooltip:AddLine("RestedXP: " .. route.guide.name, 1, 0.82, 0, true)
     GameTooltip:AddLine(text, 1, 1, 1, true)
     GameTooltip:Show()
 end
