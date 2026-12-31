@@ -208,9 +208,8 @@ assert(inspect(12, "dot"):find("Turn in at step 2"), "active sticky turn-in")
 assert(inspect(13, "dot"):find("Turn in at step 3"), "current step")
 assert(inspect(15, "dot"):find("Turn in at step 4"), "multi-quest turn-in")
 assert(inspect(16, "dot"):find("Turn in at Westfall, step 1"), "linked chapter without display indices")
-local gated = inspect(96772, "?")
-assert(gated:find("before Westfall, step 6") and gated:find("skips the turn%-in"))
-assert(inspect(18, "?"):find("before Westfall, step 2"), "turn-in element can require completion too")
+assert(inspect(96772, "?") == outside, "do not suggest waiting for a conditional turn-in")
+assert(inspect(18, "?") == outside, "turn-in element can require completion too")
 assert(inspect(19, "dot"):find("Westfall, step 4"), "later unconditional turn-in is still on route")
 journalComplete = true
 assert(inspect(96772, "dot"):find("Turn in at Westfall, step 6"), "completion changes without a new route")
@@ -234,7 +233,7 @@ function card:CreateFontString()
     function fs:SetJustifyH() end
     function fs:SetSpacing() end
     function fs:SetWordWrap(wrap) self.wrap = wrap end
-    function fs:GetStringHeight() return self.wrap and #self.text > 70 and 36 or 24 end
+    function fs:GetStringHeight() return self.wrap and #self.text > 60 and 36 or 24 end
     self.footer = fs
     return fs
 end
@@ -265,13 +264,12 @@ local function hoverCard(id, marker)
     return card.footer.text
 end
 assert(hoverCard(99, "?"):find("Turn in on your own"))
-assert(hoverCard(96772, "?") .. "\n" == gated, "both tooltips explain conditional speedrun turn-ins")
-assert(card.height >= 136, "wrapped guidance must fit inside the quest card")
+assert(hoverCard(96772, "?") .. "\n" == outside, "both tooltips recommend an independent turn-in")
 rxp.settings.profile.disableAutoSkip = true
 assert(hoverCard(96772, "dot"):find("Turn in at Westfall, step 6"))
-assert(hoverCard(18, "?"):find("skips"), "explicit skipIfIncomplete is independent of auto-skip")
+assert(hoverCard(18, "?") .. "\n" == outside, "explicit skipIfIncomplete is independent of auto-skip")
 rxp.settings.profile.disableAutoSkip = false
-assert(hoverCard(96772, "?"):find("skips"), "auto-skip can change without a new scan")
+assert(hoverCard(96772, "?") .. "\n" == outside, "auto-skip can change without a new scan")
 assert(hoverCard(16, "dot"):find("Westfall, step 1"))
 local extra = card.height - 100
 card:SetSize(280, 147)
@@ -298,6 +296,7 @@ H.flush()
 assert(card.footer:IsShown() and card.footer.text:find("unavailable"), "finish a scan under an open card")
 local uncertain = hoverCard(99, "?")
 assert(uncertain:find("unavailable") and not uncertain:find("on your own"), "incomplete routes must not claim certainty")
+assert(card.height >= 136, "wrapped guidance must fit inside the quest card")
 visible = false
 local before = scans
 rxp.currentGuide = chapters.b

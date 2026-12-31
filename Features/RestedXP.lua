@@ -86,7 +86,7 @@ local function status(id)
         end
         local complete = rxp.IsQuestComplete(id)
         if not issecretvalue(complete) and complete then return nil, gated.location end
-        if not route.upcoming[id] then return "?", gated.location end
+        if not route.upcoming[id] then return "?" end
     end
     if route.upcoming[id] then return nil, route.upcoming[id] end
     local past = route.quests[id]
@@ -96,9 +96,6 @@ end
 local function guidance(id)
     local symbol, step = status(id)
     if not symbol then return step and ("Turn in at " .. step .. ".") end
-    if symbol == "?" and step then
-        return "Complete it before " .. step .. " or the guide skips the turn-in."
-    end
     local reason = step and ("Passed " .. step .. ". ") or ""
     if route.optional[id] then return reason .. "Optional detour: " .. route.optional[id] .. "." end
     if not route.complete then
